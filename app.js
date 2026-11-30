@@ -82,6 +82,8 @@ let lastMessageCount = 0;
 let lastWolfMessageCount = 0;
 let soundEnabled = true;
 let audioCtx = null;
+let bgmIntervalId = null;
+let bgmStepIndex = 0;
 
 function ensureAudioContext() {
   if (!soundEnabled) return null;
@@ -112,16 +114,17 @@ function playTone(freq, duration, type = 'sine', delay = 0, gainPeak = 0.12) {
 function playSoundEffect(kind) {
   if (!soundEnabled) return;
   if (kind === 'night') {
-    // เสียงโทนต่ำหลอนรับค่ำคืน
     playTone(190, 0.7, 'sawtooth', 0, 0.08);
     playTone(145, 0.9, 'triangle', 0.25, 0.11);
   } else if (kind === 'day') {
-    // เสียงใสรับเช้าวันใหม่
     playTone(523.25, 0.22, 'sine', 0, 0.1);
     playTone(659.25, 0.25, 'sine', 0.14, 0.1);
     playTone(783.99, 0.4, 'sine', 0.28, 0.11);
   } else if (kind === 'chat') {
     playTone(680, 0.09, 'sine', 0, 0.06);
+  } else if (kind === 'type') {
+    const jitter = 520 + Math.random() * 140;
+    playTone(jitter, 0.032, 'triangle', 0, 0.028);
   } else if (kind === 'death') {
     playTone(130, 0.45, 'sawtooth', 0, 0.13);
     playTone(95, 0.55, 'square', 0.12, 0.08);
@@ -131,6 +134,39 @@ function playSoundEffect(kind) {
     playTone(659.25, 0.45, 'triangle', 0.3, 0.12);
   }
 }
+
+function stopBgmLoop() {
+  if (bgmIntervalId) {
+    clearInterval(bgmIntervalId);
+    bgmIntervalId = null;
+  }
+}
+
+function startBgmLoop() {
+  stopBgmLoop();
+  if (!soundEnabled || document.hidden) return;
+
+  const nightPattern = [110, 116.54, 130.81, 116.54, 98, 110, 130.81, 103.83];
+  const dayPattern = [261.63, 329.63, 392.0, 329.63, 293.66, 349.23, 440.0, 349.23];
+
+  bgmIntervalId = setInterval(() => {
+    if (!soundEnabled || document.hidden || !audioCtx || audioCtx.state !== 'running') return;
+    const isNight = roomState && roomState.phase === 'NIGHT';
+    const notes = isNight ? nightPattern : dayPattern;
+    const freq = notes[bgmStepIndex % notes.length];
+    bgmStepIndex++;
+    playTone(freq, isNight ? 1.15 : 0.9, isNight ? 'sine' : 'triangle', 0, isNight ? 0.028 : 0.02);
+  }, 1250);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopBgmLoop();
+  } else if (soundEnabled) {
+    ensureAudioContext();
+    startBgmLoop();
+  }
+});
 
 const soundToggleBtn = document.createElement('button');
 soundToggleBtn.type = 'button';
@@ -146,6 +182,9 @@ soundToggleBtn.addEventListener('click', () => {
   if (soundEnabled) {
     ensureAudioContext();
     playSoundEffect('chat');
+    startBgmLoop();
+  } else {
+    stopBgmLoop();
   }
 });
 document.body.appendChild(soundToggleBtn);
@@ -226,6 +265,17 @@ const chatMessages = document.getElementById('chatMessages');
 const chatInput = document.getElementById('chatInput');
 const sendChatBtn = document.getElementById('sendChatBtn');
 
+[chatInput, wolfChatInput, nameInput, joinCodeInput].forEach((input) => {
+  if (!input) return;
+  input.addEventListener('keydown', (e) => {
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      ensureAudioContext();
+      startBgmLoop();
+      playSoundEffect('type');
+    }
+  });
+});
+
 let dbInstance = null;
 
 function normalizeConfig(cfg) {
@@ -294,6 +344,7 @@ toggleConfigBtn.addEventListener('click', () => configFields.classList.toggle('h
 
 saveConfigBtn.addEventListener('click', async () => {
   ensureAudioContext();
+  startBgmLoop();
   const cfg = normalizeConfig({
     apiKey: fbApiKey.value,
     databaseURL: fbDatabaseUrl.value,
@@ -341,6 +392,8 @@ uploadAvatar.addEventListener('change', (e) => {
 });
 
 randomBtn.addEventListener('click', () => {
+  ensureAudioContext();
+  startBgmLoop();
   nameInput.value = randomNames[Math.floor(Math.random() * randomNames.length)];
 });
 
@@ -416,6 +469,7 @@ startPhaseTimerLoop();
 
 addLocalPlayerBtn.addEventListener('click', () => {
   ensureAudioContext();
+  startBgmLoop();
   const name = nameInput.value.trim();
   if (!name) return alert('กรุณาพิมพ์ชื่อผู้เล่นก่อน');
   localPlayers.push({
@@ -454,6 +508,7 @@ function renderLocalPlayers() {
 
 startLocalGameBtn.addEventListener('click', () => {
   ensureAudioContext();
+  startBgmLoop();
   const deck = buildDeck(localPlayers.length);
   const playersMap = {};
   localPlayers.forEach((p, idx) => {
@@ -485,6 +540,7 @@ startLocalGameBtn.addEventListener('click', () => {
 
 createRoomBtn.addEventListener('click', async () => {
   ensureAudioContext();
+  startBgmLoop();
   if (!dbInstance) {
     configFields.classList.remove('hidden');
     return alert('กรุณากรอกและบันทึก Firebase Config ก่อนสร้างห้องออนไลน์');
@@ -529,6 +585,7 @@ createRoomBtn.addEventListener('click', async () => {
 
 joinRoomBtn.addEventListener('click', async () => {
   ensureAudioContext();
+  startBgmLoop();
   if (!dbInstance) {
     configFields.classList.remove('hidden');
     return alert('กรุณากรอกและบันทึก Firebase Config ก่อนเข้าห้อง');
@@ -610,6 +667,7 @@ function renderChatList(targetEl, rawMessages, emptyText) {
 
 async function sendMessageToNode(inputEl, nodePath) {
   ensureAudioContext();
+  startBgmLoop();
   const text = inputEl.value.trim();
   if (!text) return;
   const me = getMyPlayer();
@@ -729,6 +787,7 @@ function renderLobbyScreen() {
 
 hostDistributeBtn.addEventListener('click', async () => {
   ensureAudioContext();
+  startBgmLoop();
   const list = getPlayersArray();
   if (list.length < 4) return;
   const deck = buildDeck(list.length);
@@ -783,6 +842,7 @@ function renderRevealScreen() {
 
 confirmRoleSeenBtn.addEventListener('click', async () => {
   ensureAudioContext();
+  startBgmLoop();
   const me = getMyPlayer();
   if (!me || !roomState) return;
 
@@ -854,6 +914,7 @@ async function advanceNightStepOrDay() {
 
 skipNightBtn.addEventListener('click', async () => {
   ensureAudioContext();
+  startBgmLoop();
   await advanceNightStepOrDay();
 });
 
@@ -940,6 +1001,7 @@ function renderNightTargets(step) {
 
 async function handleNightChoice(step, target) {
   ensureAudioContext();
+  startBgmLoop();
   const steps = roomState.nightSteps || [];
   const nextIndex = (roomState.nightStepIndex || 0) + 1;
 
@@ -1057,6 +1119,7 @@ async function transitionDayToNextNight(sourceList) {
 
 skipToNightBtn.addEventListener('click', async () => {
   ensureAudioContext();
+  startBgmLoop();
   await transitionDayToNextNight(getPlayersArray());
 });
 
@@ -1109,6 +1172,7 @@ function renderDayScreen() {
 
 async function handleVoteSubmit(choiceId) {
   ensureAudioContext();
+  startBgmLoop();
   playSoundEffect('chat');
   const alive = getPlayersArray().filter(p => p.alive);
   const votes = { ...(roomState.votes || {}) };
@@ -1191,6 +1255,7 @@ function renderEndScreen() {
 
 document.getElementById('restartGameBtn').addEventListener('click', async () => {
   ensureAudioContext();
+  startBgmLoop();
   if (!isHost()) return alert('เฉพาะผู้สร้างห้องเท่านั้นที่เริ่มรอบใหม่ได้');
   const playersCopy = {};
   getPlayersArray().forEach(p => {
