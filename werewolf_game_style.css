@@ -1,0 +1,308 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f3f4f6;
+  background-color: #090b10;
+  background-image:
+    radial-gradient(circle at 82% 16%, rgba(220, 38, 38, 0.35), transparent 42%),
+    linear-gradient(180deg, #090b10 0%, #150d13 55%, #06070a 100%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  overflow-x: hidden;
+}
+
+.blood-moon {
+  position: fixed;
+  top: 28px;
+  right: 7%;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fca5a5, #dc2626 55%, #450a0a 100%);
+  box-shadow: 0 0 48px rgba(220, 38, 38, 0.6), 0 0 90px rgba(153, 27, 27, 0.3);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.fog {
+  position: fixed;
+  left: -10%;
+  right: -10%;
+  bottom: 0;
+  height: 170px;
+  background: linear-gradient(to top, rgba(148, 163, 184, 0.14), transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.container {
+  width: 100%;
+  max-width: 520px;
+  background-color: rgba(17, 24, 39, 0.92);
+  border: 1px solid rgba(220, 38, 38, 0.45);
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
+  position: relative;
+  z-index: 1;
+}
+
+.hidden { display: none !important; }
+
+h1, h2, h3 { margin: 0 0 8px; }
+h1 { font-size: 1.8rem; color: #fca5a5; }
+.subtitle { margin: 0 0 18px; font-size: 0.9rem; color: #9ca3af; }
+
+.avatar-picker {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.avatar-opt {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid #374151;
+  background: #1f2937;
+  color: #fff;
+  font-size: 1.2rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0;
+}
+
+.avatar-opt.selected {
+  border-color: #ef4444;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.6);
+}
+
+.avatar-opt img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.setup-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #374151;
+  background: #090d16;
+  color: #fff;
+  font-size: 1rem;
+}
+
+button {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: none;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.14s ease, opacity 0.15s ease;
+}
+
+button:active { transform: scale(0.97); }
+
+.btn-random { background: #374151; color: #e5e7eb; }
+.btn-add { background: #991b1b; color: #fff; }
+.btn-primary {
+  width: 100%;
+  margin-top: 14px;
+  padding: 12px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 1rem;
+}
+.btn-primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.btn-secondary {
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px;
+  background: #1f2937;
+  border: 1px solid #4b5563;
+  color: #f9fafb;
+}
+
+.player-list {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.player-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #1f2937;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.player-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mini-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #111827;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 1.1rem;
+}
+
+.mini-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.btn-remove {
+  background: transparent;
+  color: #f87171;
+  padding: 4px 8px;
+  font-size: 0.85rem;
+}
+
+/* การ์ดเปิดดูบทบาท 3 มิติ + แสง + ควัน */
+.reveal-box { text-align: center; }
+
+.card-stage {
+  position: relative;
+  margin: 16px auto;
+  max-width: 320px;
+  height: 340px;
+  perspective: 1100px;
+}
+
+.card-aura {
+  position: absolute;
+  inset: -12px;
+  border-radius: 22px;
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.35), transparent 72%);
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  pointer-events: none;
+}
+
+.smoke-layer {
+  position: absolute;
+  inset: -16px;
+  border-radius: 24px;
+  background: radial-gradient(circle at 50% 80%, rgba(203, 213, 225, 0.25), transparent 60%);
+  filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.card-stage.is-revealed .card-aura { opacity: 1; }
+.card-stage.is-revealed .smoke-layer { animation: smokeRise 1.6s ease-out forwards; }
+
+@keyframes smokeRise {
+  0% { opacity: 0; transform: translateY(10px) scale(0.95); }
+  40% { opacity: 0.85; transform: translateY(-4px) scale(1.04); }
+  100% { opacity: 0; transform: translateY(-20px) scale(1.15); }
+}
+
+.role-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-stage.is-revealed .role-card {
+  transform: rotateY(180deg);
+}
+
+.card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 16px;
+  border: 2px solid #991b1b;
+  background: #0b0f19;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.75);
+}
+
+.card-front {
+  transform: rotateY(180deg);
+}
+
+.card-art {
+  font-size: 4.2rem;
+  margin-bottom: 12px;
+}
+
+.faction-pill {
+  display: inline-block;
+  font-size: 0.8rem;
+  padding: 3px 10px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.faction-wolf {
+  background: rgba(220, 38, 38, 0.25);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+}
+
+.faction-village {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+}
+
+.role-title {
+  font-size: 1.45rem;
+  font-weight: 800;
+  margin-bottom: 8px;
+  color: #fff;
+}
+
+.role-desc {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #d1d5db;
+  margin: 0;
+}

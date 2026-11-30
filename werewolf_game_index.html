@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WEREWOLF – สยองขวัญสมจริง</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="blood-moon"></div>
+  <div class="fog"></div>
+
+  <main class="container">
+    <!-- หน้า 1: ลงทะเบียนผู้เล่น -->
+    <section id="screenSetup">
+      <h1>🐺 WEREWOLF</h1>
+      <p class="subtitle">หมู่บ้านต้องสาปใต้แสงจันทร์สีเลือด — ลงทะเบียนผู้เล่น</p>
+
+      <div class="avatar-picker" id="avatarPicker">
+        <button type="button" class="avatar-opt selected" data-avatar="🕯️">🕯️</button>
+        <button type="button" class="avatar-opt" data-avatar="🦉">🦉</button>
+        <button type="button" class="avatar-opt" data-avatar="🗡️">🗡️</button>
+        <button type="button" class="avatar-opt" data-avatar="🔮">🔮</button>
+        <button type="button" class="avatar-opt" data-avatar="🌲">🌲</button>
+        <label class="avatar-opt" title="อัปโหลดรูปโปรไฟล์">
+          📷
+          <input type="file" id="uploadAvatar" accept="image/*" hidden />
+        </label>
+      </div>
+
+      <div class="setup-row">
+        <input type="text" id="nameInput" placeholder="พิมพ์ชื่อผู้เล่น..." maxlength="20" />
+        <button type="button" class="btn-random" id="randomBtn">สุ่มชื่อ</button>
+        <button type="button" class="btn-add" id="addBtn">เพิ่ม</button>
+      </div>
+
+      <ul class="player-list" id="playerList"></ul>
+
+      <button type="button" class="btn-primary" id="startBtn" disabled>
+        สุ่มแจกบทบาท (ต้องการอย่างน้อย 4 คน)
+      </button>
+    </section>
+
+    <!-- หน้า 2: เปิดการ์ดดูบทบาททีละคน -->
+    <section id="screenReveal" class="hidden reveal-box">
+      <p class="subtitle" id="turnLabel" style="margin-bottom: 4px;">คนที่ 1 / 4</p>
+      <h2 id="revealPlayerName">ส่งเครื่องให้: ...</h2>
+
+      <div class="card-stage" id="cardStage">
+        <div class="card-aura"></div>
+        <div class="smoke-layer"></div>
+        <div class="role-card" id="roleCard">
+          <div class="card-face card-back">
+            <div class="card-art">🌕</div>
+            <div class="role-title">การ์ดคว่ำหน้า</div>
+            <p class="role-desc">กดปุ่ม "เปิดการ์ด" เพื่อดูบทบาทของตัวเอง</p>
+          </div>
+
+          <div class="card-face card-front">
+            <div class="card-art" id="cardArt">🐺</div>
+            <span class="faction-pill faction-village" id="cardFaction">ฝ่ายชาวบ้าน</span>
+            <div class="role-title" id="cardRoleName">บทบาท</div>
+            <p class="role-desc" id="cardRoleDesc">คำอธิบายความสามารถ</p>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" class="btn-primary" id="openCardBtn">เปิดการ์ด</button>
+      <button type="button" class="btn-secondary hidden" id="closeAndNextBtn">ปิดการ์ดและส่งต่อ</button>
+    </section>
+
+    <!-- หน้า 3: ห้องรวมก่อนเริ่มคืนแรก -->
+    <section id="screenLobby" class="hidden" style="text-align: center;">
+      <h2>🕯️ พร้อมเข้าสู่คืนแรก</h2>
+      <p class="subtitle">บทบาททั้งหมดถูกซ่อนไว้จนกว่าจะจบเกม</p>
+      <ul class="player-list" id="lobbyList"></ul>
+      <button type="button" class="btn-primary" id="nextPhaseBtn">ไปต่อขั้นถัดไป (ระบบกลางคืน/กลางวัน)</button>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
