@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WEREWOLF – สยองขวัญสมจริง</title>
+  <title>WEREWOLF – สยองขวัญสมจริง (มัลติเพลเยอร์)</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,11 +11,31 @@
   <div class="fog"></div>
 
   <main class="container">
-    <!-- หน้า 1: ลงทะเบียนผู้เล่น -->
-    <section id="screenSetup">
+    <section id="screenRoom">
       <h1>🐺 WEREWOLF</h1>
-      <p class="subtitle">หมู่บ้านต้องสาปใต้แสงจันทร์สีเลือด — ลงทะเบียนผู้เล่น</p>
+      <p class="subtitle">หมู่บ้านต้องสาปใต้แสงจันทร์สีเลือด — เล่นพร้อมกันหลายเครื่อง</p>
 
+      <div class="mode-switch">
+        <button type="button" class="mode-tab active" id="tabOnline">🌐 ออนไลน์หลายเครื่อง (Firebase)</button>
+        <button type="button" class="mode-tab" id="tabLocal">📱 เครื่องเดียว / เดโมทดสอบ</button>
+      </div>
+
+      <div id="firebaseConfigBox" class="config-box">
+        <div class="config-header">
+          <strong>ตั้งค่า Firebase Realtime Database (ฟรี)</strong>
+          <button type="button" class="btn-mini" id="toggleConfigBtn">ซ่อน/แสดง</button>
+        </div>
+        <div id="configFields">
+          <p class="hint-text">กรอกค่า Config ของโปรเจกต์ Firebase เพื่อซิงก์ข้อมูลข้ามเครื่อง</p>
+          <input type="text" id="fbApiKey" placeholder="apiKey" />
+          <input type="text" id="fbDatabaseUrl" placeholder="databaseURL (https://...-default-rtdb.firebaseio.com)" />
+          <input type="text" id="fbProjectId" placeholder="projectId" />
+          <button type="button" class="btn-secondary" id="saveConfigBtn">บันทึกการเชื่อมต่อ</button>
+          <div id="configStatus" class="status-note">ยังไม่ได้ตั้งค่า Firebase Config</div>
+        </div>
+      </div>
+
+      <label class="field-label">เลือกอวาตาร์ของคุณ</label>
       <div class="avatar-picker" id="avatarPicker">
         <button type="button" class="avatar-opt selected" data-avatar="🕯️">🕯️</button>
         <button type="button" class="avatar-opt" data-avatar="🦉">🦉</button>
@@ -28,34 +48,51 @@
         </label>
       </div>
 
+      <label class="field-label">ชื่อผู้เล่น</label>
       <div class="setup-row">
         <input type="text" id="nameInput" placeholder="พิมพ์ชื่อผู้เล่น..." maxlength="20" />
         <button type="button" class="btn-random" id="randomBtn">สุ่มชื่อ</button>
-        <button type="button" class="btn-add" id="addBtn">เพิ่ม</button>
       </div>
 
-      <ul class="player-list" id="playerList"></ul>
+      <div id="onlineRoomControls">
+        <button type="button" class="btn-primary" id="createRoomBtn">สร้างห้องใหม่</button>
+        <div class="join-divider">หรือเข้าร่วมห้องที่มีอยู่</div>
+        <div class="setup-row">
+          <input type="text" id="joinCodeInput" placeholder="กรอกรหัสห้อง (เช่น WOLF84)" maxlength="8" style="text-transform: uppercase;" />
+          <button type="button" class="btn-add" id="joinRoomBtn">เข้าห้อง</button>
+        </div>
+      </div>
 
-      <button type="button" class="btn-primary" id="startBtn" disabled>
-        สุ่มแจกบทบาท (ต้องการอย่างน้อย 4 คน)
-      </button>
+      <div id="localRoomControls" class="hidden">
+        <button type="button" class="btn-add" id="addLocalPlayerBtn" style="width: 100%;">เพิ่มผู้เล่นลงรายชื่อ</button>
+        <ul class="player-list" id="localPlayerList"></ul>
+        <button type="button" class="btn-primary" id="startLocalGameBtn" disabled>
+          สุ่มแจกบทบาท (ต้องการอย่างน้อย 4 คน)
+        </button>
+      </div>
     </section>
 
-    <!-- หน้า 2: เปิดการ์ดดูบทบาททีละคน -->
-    <section id="screenReveal" class="hidden reveal-box">
-      <p class="subtitle" id="turnLabel" style="margin-bottom: 4px;">คนที่ 1 / 4</p>
-      <h2 id="revealPlayerName">ส่งเครื่องให้: ...</h2>
+    <section id="screenLobby" class="hidden">
+      <div class="room-top-bar">
+        <span class="room-badge" id="lobbyRoomCode">ห้อง: -----</span>
+        <span class="status-pill" id="syncStatusPill">🟢 ซิงก์เรียลไทม์</span>
+      </div>
+      <h2>🕯️ รายชื่อผู้เล่นในหมู่บ้าน</h2>
+      <p class="subtitle" id="lobbySubtitle">รอผู้สร้างห้องกดสุ่มแจกบทบาท (ขั้นต่ำ 4 คน)</p>
+      <ul class="player-list" id="lobbyList"></ul>
+      <button type="button" class="btn-primary hidden" id="hostDistributeBtn" disabled>
+        สุ่มแจก 5 บทบาทและเริ่มดูการ์ด
+      </button>
+      <button type="button" class="btn-secondary" id="leaveRoomBtn">ออกจากห้อง</button>
+    </section>
 
-      <div class="card-stage" id="cardStage">
+    <section id="screenReveal" class="hidden reveal-box">
+      <p class="subtitle" id="turnLabel" style="margin-bottom: 4px;">บทบาทลับส่วนตัวของคุณ</p>
+      <h2 id="revealPlayerName">ผู้เล่น: ...</h2>
+      <div class="card-stage is-revealed" id="cardStage">
         <div class="card-aura"></div>
         <div class="smoke-layer"></div>
         <div class="role-card" id="roleCard">
-          <div class="card-face card-back">
-            <div class="card-art">🌕</div>
-            <div class="role-title">การ์ดคว่ำหน้า</div>
-            <p class="role-desc">กดปุ่ม "เปิดการ์ด" เพื่อดูบทบาทของตัวเอง</p>
-          </div>
-
           <div class="card-face card-front">
             <div class="card-art" id="cardArt">🐺</div>
             <span class="faction-pill faction-village" id="cardFaction">ฝ่ายชาวบ้าน</span>
@@ -64,30 +101,17 @@
           </div>
         </div>
       </div>
-
-      <button type="button" class="btn-primary" id="openCardBtn">เปิดการ์ด</button>
-      <button type="button" class="btn-secondary hidden" id="closeAndNextBtn">ปิดการ์ดและส่งต่อ</button>
+      <button type="button" class="btn-primary" id="confirmRoleSeenBtn">รับทราบและเข้าสู่คืนที่ 1</button>
+      <p class="hint-text" id="seenProgressText" style="margin-top: 10px;"></p>
     </section>
 
-    <!-- หน้า 3: ห้องรวมก่อนเริ่มคืนแรก -->
-    <section id="screenLobby" class="hidden" style="text-align: center;">
-      <h2>🕯️ พร้อมเข้าสู่คืนที่ 1</h2>
-      <p class="subtitle">บทบาททั้งหมดถูกซ่อนไว้จนกว่าจะจบเกม</p>
-      <ul class="player-list" id="lobbyList"></ul>
-      <button type="button" class="btn-primary" id="beginNightBtn">เริ่มเข้าสู่เวลากลางคืน</button>
-    </section>
-
-    <!-- หน้า 4: เวลากลางคืน -->
     <section id="screenNight" class="hidden">
       <div class="phase-badge night-badge" id="nightBadge">🌙 คืนที่ 1</div>
-      <h2 id="nightStepTitle">เตรียมเข้าสู่ความมืด</h2>
-      <p class="subtitle" id="nightStepDesc">คำแนะนำสำหรับผู้เล่นในรอบนี้</p>
-
-      <div id="nightHandoffBox" class="handoff-box">
-        <p id="nightHandoffText" style="margin: 0 0 14px;">ส่งเครื่องให้ผู้รับผิดชอบบทบาทนี้</p>
-        <button type="button" class="btn-primary" id="nightReadyBtn">พร้อมทำหน้าที่</button>
+      <h2 id="nightStepTitle">กำลังเข้าสู่ความมืด</h2>
+      <p class="subtitle" id="nightStepDesc">คำแนะนำสำหรับรอบกลางคืน</p>
+      <div id="nightWaitingBox" class="handoff-box">
+        <p id="nightWaitingText" style="margin: 0;">กำลังรอผู้รับผิดชอบบทบาทนี้ทำหน้าที่...</p>
       </div>
-
       <div id="nightActionBox" class="hidden">
         <div id="nightTargetList" class="target-grid"></div>
         <div id="seerResultBox" class="seer-result hidden"></div>
@@ -95,30 +119,27 @@
       </div>
     </section>
 
-    <!-- หน้า 5: เวลากลางวัน -->
     <section id="screenDay" class="hidden">
       <div class="phase-badge day-badge" id="dayBadge">☀️ เช้าวันที่ 1</div>
       <h2>ประกาศผลยามเช้า</h2>
-
       <div id="deathAnnouncementBox" class="death-banner">
-        <div class="death-fx" id="deathFx">🩸</div>
+        <div class="death-fx">🩸</div>
         <p id="morningSummaryText" style="margin: 0; font-size: 1rem; line-height: 1.5;"></p>
       </div>
-
-      <h3 style="margin-top: 18px;">🗳️ โหวตประหารคนต้องสงสัย (1 คน)</h3>
-      <p class="subtitle">พูดคุยถกเถียงกัน แล้วเลือกผู้เล่นที่ต้องการโหวตออก</p>
+      <h3 style="margin-top: 18px;">🗳️ โหวตประหารคนต้องสงสัย</h3>
+      <p class="subtitle" id="voteHintText">เลือกผู้เล่นที่ต้องการโหวตออก (แต่ละคนโหวตได้ 1 ครั้ง)</p>
       <div id="voteTargetList" class="target-grid"></div>
+      <p class="hint-text" id="voteCountText" style="margin-top: 10px;"></p>
     </section>
 
-    <!-- หน้า 6: จบเกม -->
     <section id="screenEnd" class="hidden" style="text-align: center;">
       <h2 id="winnerHeading">จบเกม</h2>
       <p class="subtitle" id="winnerSubtext"></p>
       <ul class="player-list" id="finalRevealList"></ul>
-      <button type="button" class="btn-primary" id="restartGameBtn">เล่นรอบใหม่อีกครั้ง</button>
+      <button type="button" class="btn-primary" id="restartGameBtn">เริ่มรอบใหม่ในห้องนี้</button>
     </section>
   </main>
 
-  <script src="app.js?v=20261130"></script>
+  <script type="module" src="app.js?v=20261130-mp"></script>
 </body>
 </html>
