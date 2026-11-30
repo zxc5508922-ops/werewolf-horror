@@ -10,6 +10,9 @@ import {
   off
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
+const DAY_DURATION_SEC = 120;   // กลางวัน 2 นาที
+const NIGHT_DURATION_SEC = 90;   // กลางคืน 1.5 นาที
+
 const ROLES = {
   WEREWOLF: {
     key: 'WEREWOLF',
@@ -73,6 +76,7 @@ let currentRoomCode = null;
 let currentRoomRef = null;
 let roomState = null;
 let localRevealIndex = 0;
+let timerIntervalId = null;
 
 const screenRoom = document.getElementById('screenRoom');
 const screenLobby = document.getElementById('screenLobby');
@@ -121,6 +125,7 @@ const confirmRoleSeenBtn = document.getElementById('confirmRoleSeenBtn');
 const seenProgressText = document.getElementById('seenProgressText');
 
 const nightBadge = document.getElementById('nightBadge');
+const nightTimerText = document.getElementById('nightTimerText');
 const nightStepTitle = document.getElementById('nightStepTitle');
 const nightStepDesc = document.getElementById('nightStepDesc');
 const nightWaitingBox = document.getElementById('nightWaitingBox');
@@ -129,12 +134,20 @@ const nightActionBox = document.getElementById('nightActionBox');
 const nightTargetList = document.getElementById('nightTargetList');
 const seerResultBox = document.getElementById('seerResultBox');
 const nightConfirmBtn = document.getElementById('nightConfirmBtn');
+const skipNightBtn = document.getElementById('skipNightBtn');
 
 const dayBadge = document.getElementById('dayBadge');
+const dayTimerText = document.getElementById('dayTimerText');
 const deathAnnouncementBox = document.getElementById('deathAnnouncementBox');
 const morningSummaryText = document.getElementById('morningSummaryText');
+const skipToNightBtn = document.getElementById('skipToNightBtn');
 const voteTargetList = document.getElementById('voteTargetList');
 const voteCountText = document.getElementById('voteCountText');
+
+const wolfChatBox = document.getElementById('wolfChatBox');
+const wolfChatMessages = document.getElementById('wolfChatMessages');
+const wolfChatInput = document.getElementById('wolfChatInput');
+const sendWolfChatBtn = document.getElementById('sendWolfChatBtn');
 
 const roomChatBox = document.getElementById('roomChatBox');
 const chatMessages = document.getElementById('chatMessages');
@@ -295,6 +308,39 @@ function buildDeck(count) {
   return deck;
 }
 
+function formatSeconds(sec) {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = String(Math.floor(safe / 60)).padStart(2, '0');
+  const s = String(safe % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function getRemainingSeconds() {
+  if (!roomState || !roomState.phaseEndAt) return 0;
+  return Math.max(0, Math.ceil((roomState.phaseEndAt - Date.now()) / 1000));
+}
+
+function startPhaseTimerLoop() {
+  if (timerIntervalId) clearInterval(timerIntervalId);
+  timerIntervalId = setInterval(async () => {
+    if (!roomState || (roomState.phase !== 'NIGHT' && roomState.phase !== 'DAY')) return;
+    const rem = getRemainingSeconds();
+    if (roomState.phase === 'NIGHT') {
+      nightTimerText.textContent = `⏱️ ${formatSeconds(rem)}`;
+      if (rem <= 0 && (isHost() || mode === 'local')) {
+        await advanceNightStepOrDay();
+      }
+    } else if (roomState.phase === 'DAY') {
+      dayTimerText.textContent = `⏱️ ${formatSeconds(rem)}`;
+      if (rem <= 0 && (isHost() || mode === 'local')) {
+        await transitionDayToNextNight(getPlayersArray());
+      }
+    }
+  }, 500);
+}
+
+startPhaseTimerLoop();
+
 addLocalPlayerBtn.addEventListener('click', () => {
   const name = nameInput.value.trim();
   if (!name) return alert('กรุณาพิมพ์ชื่อผู้เล่นก่อน');
@@ -345,6 +391,7 @@ startLocalGameBtn.addEventListener('click', () => {
     nightCount: 1,
     nightSteps: [],
     nightStepIndex: 0,
+    phaseEndAt: null,
     protectedPlayerId: null,
     lastProtectedPlayerId: null,
     wolfTargetId: null,
@@ -353,6 +400,7 @@ startLocalGameBtn.addEventListener('click', () => {
     hadDeath: false,
     votes: {},
     messages: {},
+    wolfMessages: {},
     winnerTitle: '',
     winnerSubtext: '',
     players: playersMap
@@ -375,6 +423,7 @@ createRoomBtn.addEventListener('click', async () => {
     nightCount: 1,
     nightSteps: [],
     nightStepIndex: 0,
+    phaseEndAt: null,
     protectedPlayerId: null,
     lastProtectedPlayerId: null,
     wolfTargetId: null,
@@ -383,6 +432,7 @@ createRoomBtn.addEventListener('click', async () => {
     hadDeath: false,
     votes: {},
     messages: {},
+    wolfMessages: {},
     winnerTitle: '',
     winnerSubtext: '',
     players: {
@@ -463,26 +513,26 @@ function isHost() {
   return true;
 }
 
-function renderChatMessages() {
-  if (!roomState || !roomState.messages) {
-    chatMessages.innerHTML = '<li class="hint-text" style="text-align:center;">ยังไม่มีข้อความในห้องนี้</li>';
+function renderChatList(targetEl, rawMessages, emptyText) {
+  if (!rawMessages) {
+    targetEl.innerHTML = `<li class="hint-text" style="text-align:center;">${emptyText}</li>`;
     return;
   }
-  const list = Object.values(roomState.messages)
+  const list = Object.values(rawMessages)
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
     .slice(-40);
-  chatMessages.innerHTML = list.map(msg => `
+  targetEl.innerHTML = list.map(msg => `
     <li class="chat-item">
       <span class="chat-sender">${msg.sender || 'ผู้เล่น'}:</span>
       <span>${msg.text || ''}</span>
       <span class="chat-time">${msg.time || ''}</span>
     </li>
   `).join('');
-  chatMessages.scrollTop = chatMessages.scrollHeight;
+  targetEl.scrollTop = targetEl.scrollHeight;
 }
 
-async function sendRoomMessage() {
-  const text = chatInput.value.trim();
+async function sendMessageToNode(inputEl, nodePath) {
+  const text = inputEl.value.trim();
   if (!text) return;
   const me = getMyPlayer();
   const senderName = (me && me.name) || nameInput.value.trim() || 'ผู้เล่น';
@@ -490,30 +540,56 @@ async function sendRoomMessage() {
   const payload = { sender: senderName, text, time: timeStr, createdAt: Date.now() };
 
   if (mode === 'online' && currentRoomRef) {
-    await push(ref(dbInstance, `rooms/${currentRoomCode}/messages`), payload);
+    await push(ref(dbInstance, `rooms/${currentRoomCode}/${nodePath}`), payload);
   } else if (roomState) {
-    const id = 'm_' + Date.now();
-    roomState.messages = { ...(roomState.messages || {}), [id]: payload };
-    renderChatMessages();
+    const id = 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+    roomState[nodePath] = { ...(roomState[nodePath] || {}), [id]: payload };
+    renderChatPanels();
   }
-  chatInput.value = '';
+  inputEl.value = '';
 }
 
-sendChatBtn.addEventListener('click', sendRoomMessage);
+sendChatBtn.addEventListener('click', () => sendMessageToNode(chatInput, 'messages'));
 chatInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') sendRoomMessage();
+  if (e.key === 'Enter') sendMessageToNode(chatInput, 'messages');
 });
+
+sendWolfChatBtn.addEventListener('click', () => sendMessageToNode(wolfChatInput, 'wolfMessages'));
+wolfChatInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') sendMessageToNode(wolfChatInput, 'wolfMessages');
+});
+
+function renderChatPanels() {
+  if (!roomState) {
+    roomChatBox.classList.add('hidden');
+    wolfChatBox.classList.add('hidden');
+    return;
+  }
+
+  const showVillageChat = roomState.phase === 'LOBBY' || roomState.phase === 'DAY';
+  roomChatBox.classList.toggle('hidden', !showVillageChat);
+  if (showVillageChat) {
+    renderChatList(chatMessages, roomState.messages, 'ยังไม่มีข้อความในห้องนี้');
+  }
+
+  const me = getMyPlayer();
+  const isWolfPlayer = mode === 'local' || (me && me.roleKey === 'WEREWOLF' && me.alive);
+  const showWolfChat = roomState.phase === 'NIGHT' && Boolean(isWolfPlayer);
+  wolfChatBox.classList.toggle('hidden', !showWolfChat);
+  if (showWolfChat) {
+    renderChatList(wolfChatMessages, roomState.wolfMessages, 'ยังไม่มีข้อความลับในฝูงหมาป่า');
+  }
+}
 
 function renderState() {
   if (!roomState) {
     roomChatBox.classList.add('hidden');
+    wolfChatBox.classList.add('hidden');
     switchScreen(screenRoom, false);
     return;
   }
 
-  const showChat = roomState.phase === 'LOBBY' || roomState.phase === 'DAY';
-  roomChatBox.classList.toggle('hidden', !showChat);
-  if (showChat) renderChatMessages();
+  renderChatPanels();
 
   if (roomState.phase === 'LOBBY') {
     renderLobbyScreen();
@@ -562,7 +638,14 @@ hostDistributeBtn.addEventListener('click', async () => {
   list.forEach((p, idx) => {
     updatedPlayers[p.id] = { ...p, roleKey: deck[idx], alive: true, seenRole: false };
   });
-  await pushRoomUpdate({ phase: 'REVEAL', nightCount: 1, votes: {}, players: updatedPlayers });
+  await pushRoomUpdate({
+    phase: 'REVEAL',
+    nightCount: 1,
+    votes: {},
+    messages: {},
+    wolfMessages: {},
+    players: updatedPlayers
+  });
 });
 
 leaveRoomBtn.addEventListener('click', () => {
@@ -571,6 +654,7 @@ leaveRoomBtn.addEventListener('click', () => {
   currentRoomRef = null;
   roomState = null;
   roomChatBox.classList.add('hidden');
+  wolfChatBox.classList.add('hidden');
   switchScreen(screenRoom, false);
 });
 
@@ -640,12 +724,38 @@ async function startNightFromHost(overrideList = null) {
     nightCount: count,
     nightSteps: steps,
     nightStepIndex: 0,
+    phaseEndAt: Date.now() + NIGHT_DURATION_SEC * 1000,
     protectedPlayerId: null,
     wolfTargetId: null,
     cursedTurnedWolfId: null,
+    wolfMessages: {},
     votes: {}
   });
 }
+
+async function advanceNightStepOrDay() {
+  if (!roomState || roomState.phase !== 'NIGHT') return;
+  const steps = roomState.nightSteps || [];
+  const nextIndex = (roomState.nightStepIndex || 0) + 1;
+  if (nextIndex >= steps.length) {
+    await resolveNightToDay(
+      roomState.nightCount || 1,
+      roomState.protectedPlayerId || null,
+      roomState.wolfTargetId || null,
+      roomState.cursedTurnedWolfId || null,
+      getPlayersArray()
+    );
+  } else {
+    await pushRoomUpdate({
+      nightStepIndex: nextIndex,
+      phaseEndAt: Date.now() + NIGHT_DURATION_SEC * 1000
+    });
+  }
+}
+
+skipNightBtn.addEventListener('click', async () => {
+  await advanceNightStepOrDay();
+});
 
 function renderNightScreen() {
   const count = roomState.nightCount || 1;
@@ -655,6 +765,7 @@ function renderNightScreen() {
   const me = getMyPlayer();
 
   nightBadge.textContent = `🌙 คืนที่ ${count}`;
+  nightTimerText.textContent = `⏱️ ${formatSeconds(getRemainingSeconds())}`;
   seerResultBox.classList.add('hidden');
   seerResultBox.textContent = '';
   nightConfirmBtn.classList.add('hidden');
@@ -732,7 +843,12 @@ async function handleNightChoice(step, target) {
   const nextIndex = (roomState.nightStepIndex || 0) + 1;
 
   if (step === 'BODYGUARD') {
-    const patch = { protectedPlayerId: target.id, lastProtectedPlayerId: target.id, nightStepIndex: nextIndex };
+    const patch = {
+      protectedPlayerId: target.id,
+      lastProtectedPlayerId: target.id,
+      nightStepIndex: nextIndex,
+      phaseEndAt: Date.now() + NIGHT_DURATION_SEC * 1000
+    };
     if (nextIndex >= steps.length) {
       await resolveNightToDay(roomState.nightCount, target.id, roomState.wolfTargetId, null, getPlayersArray());
     } else {
@@ -742,7 +858,11 @@ async function handleNightChoice(step, target) {
     if (nextIndex >= steps.length) {
       await resolveNightToDay(roomState.nightCount, roomState.protectedPlayerId, target.id, null, getPlayersArray());
     } else {
-      await pushRoomUpdate({ wolfTargetId: target.id, nightStepIndex: nextIndex });
+      await pushRoomUpdate({
+        wolfTargetId: target.id,
+        nightStepIndex: nextIndex,
+        phaseEndAt: Date.now() + NIGHT_DURATION_SEC * 1000
+      });
     }
   } else if (step === 'SEER') {
     const isWolf = target.roleKey === 'WEREWOLF';
@@ -756,7 +876,10 @@ async function handleNightChoice(step, target) {
       if (nextIndex >= steps.length) {
         await resolveNightToDay(roomState.nightCount, roomState.protectedPlayerId, roomState.wolfTargetId, null, getPlayersArray());
       } else {
-        await pushRoomUpdate({ nightStepIndex: nextIndex });
+        await pushRoomUpdate({
+          nightStepIndex: nextIndex,
+          phaseEndAt: Date.now() + NIGHT_DURATION_SEC * 1000
+        });
       }
     };
   }
@@ -789,6 +912,7 @@ async function resolveNightToDay(nightCount, protectedId, wolfTargetId, existing
   if (win) {
     await pushRoomUpdate({
       phase: 'END',
+      phaseEndAt: null,
       players: playersCopy,
       cursedTurnedWolfId: cursedTurnedId,
       winnerTitle: win.title,
@@ -800,6 +924,7 @@ async function resolveNightToDay(nightCount, protectedId, wolfTargetId, existing
   await pushRoomUpdate({
     phase: 'DAY',
     nightCount,
+    phaseEndAt: Date.now() + DAY_DURATION_SEC * 1000,
     morningSummary: summary,
     hadDeath,
     cursedTurnedWolfId: cursedTurnedId,
@@ -808,9 +933,35 @@ async function resolveNightToDay(nightCount, protectedId, wolfTargetId, existing
   });
 }
 
+async function transitionDayToNextNight(sourceList) {
+  if (!roomState) return;
+  const playersCopy = {};
+  sourceList.forEach(p => { playersCopy[p.id] = { ...p }; });
+  const win = checkWinFromMap(playersCopy);
+  if (win) {
+    await pushRoomUpdate({
+      phase: 'END',
+      phaseEndAt: null,
+      players: playersCopy,
+      winnerTitle: win.title,
+      winnerSubtext: win.subtext
+    });
+    return;
+  }
+  const nextNightCount = (roomState.nightCount || 1) + 1;
+  roomState.nightCount = nextNightCount;
+  roomState.players = playersCopy;
+  await startNightFromHost(Object.values(playersCopy));
+}
+
+skipToNightBtn.addEventListener('click', async () => {
+  await transitionDayToNextNight(getPlayersArray());
+});
+
 function renderDayScreen() {
   const count = roomState.nightCount || 1;
   dayBadge.textContent = `☀️ เช้าวันที่ ${count}`;
+  dayTimerText.textContent = `⏱️ ${formatSeconds(getRemainingSeconds())}`;
   morningSummaryText.innerHTML = roomState.morningSummary || 'เช้าวันใหม่มาถึงแล้ว';
 
   deathAnnouncementBox.classList.remove('has-death');
@@ -863,14 +1014,7 @@ async function handleVoteSubmit(choiceId) {
     const playersCopy = {};
     getPlayersArray().forEach(p => { playersCopy[p.id] = { ...p }; });
     if (executed && playersCopy[executed.id]) playersCopy[executed.id].alive = false;
-    const win = checkWinFromMap(playersCopy);
-    if (win) {
-      await pushRoomUpdate({ phase: 'END', players: playersCopy, winnerTitle: win.title, winnerSubtext: win.subtext });
-      return;
-    }
-    roomState.nightCount = (roomState.nightCount || 1) + 1;
-    roomState.players = playersCopy;
-    await startNightFromHost(Object.values(playersCopy));
+    await transitionDayToNextNight(Object.values(playersCopy));
     return;
   }
 
@@ -900,15 +1044,7 @@ async function handleVoteSubmit(choiceId) {
     getPlayersArray().forEach(p => { playersCopy[p.id] = { ...p }; });
     if (!tie && topId && playersCopy[topId]) playersCopy[topId].alive = false;
 
-    const win = checkWinFromMap(playersCopy);
-    if (win) {
-      await pushRoomUpdate({ phase: 'END', players: playersCopy, winnerTitle: win.title, winnerSubtext: win.subtext });
-      return;
-    }
-
-    roomState.nightCount = (roomState.nightCount || 1) + 1;
-    roomState.players = playersCopy;
-    await startNightFromHost(Object.values(playersCopy));
+    await transitionDayToNextNight(Object.values(playersCopy));
   }
 }
 
@@ -960,6 +1096,7 @@ document.getElementById('restartGameBtn').addEventListener('click', async () => 
     nightCount: 1,
     nightSteps: [],
     nightStepIndex: 0,
+    phaseEndAt: null,
     protectedPlayerId: null,
     lastProtectedPlayerId: null,
     wolfTargetId: null,
@@ -968,6 +1105,7 @@ document.getElementById('restartGameBtn').addEventListener('click', async () => 
     hadDeath: false,
     votes: {},
     messages: {},
+    wolfMessages: {},
     winnerTitle: '',
     winnerSubtext: '',
     players: playersCopy
