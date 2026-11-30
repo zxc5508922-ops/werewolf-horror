@@ -71,13 +71,54 @@
 
     <!-- หน้า 3: ห้องรวมก่อนเริ่มคืนแรก -->
     <section id="screenLobby" class="hidden" style="text-align: center;">
-      <h2>🕯️ พร้อมเข้าสู่คืนแรก</h2>
+      <h2>🕯️ พร้อมเข้าสู่คืนที่ 1</h2>
       <p class="subtitle">บทบาททั้งหมดถูกซ่อนไว้จนกว่าจะจบเกม</p>
       <ul class="player-list" id="lobbyList"></ul>
-      <button type="button" class="btn-primary" id="nextPhaseBtn">ไปต่อขั้นถัดไป (ระบบกลางคืน/กลางวัน)</button>
+      <button type="button" class="btn-primary" id="beginNightBtn">เริ่มเข้าสู่เวลากลางคืน</button>
+    </section>
+
+    <!-- หน้า 4: เวลากลางคืน -->
+    <section id="screenNight" class="hidden">
+      <div class="phase-badge night-badge" id="nightBadge">🌙 คืนที่ 1</div>
+      <h2 id="nightStepTitle">เตรียมเข้าสู่ความมืด</h2>
+      <p class="subtitle" id="nightStepDesc">คำแนะนำสำหรับผู้เล่นในรอบนี้</p>
+
+      <div id="nightHandoffBox" class="handoff-box">
+        <p id="nightHandoffText" style="margin: 0 0 14px;">ส่งเครื่องให้ผู้รับผิดชอบบทบาทนี้</p>
+        <button type="button" class="btn-primary" id="nightReadyBtn">พร้อมทำหน้าที่</button>
+      </div>
+
+      <div id="nightActionBox" class="hidden">
+        <div id="nightTargetList" class="target-grid"></div>
+        <div id="seerResultBox" class="seer-result hidden"></div>
+        <button type="button" class="btn-secondary hidden" id="nightConfirmBtn">ยืนยันและไปขั้นถัดไป</button>
+      </div>
+    </section>
+
+    <!-- หน้า 5: เวลากลางวัน -->
+    <section id="screenDay" class="hidden">
+      <div class="phase-badge day-badge" id="dayBadge">☀️ เช้าวันที่ 1</div>
+      <h2>ประกาศผลยามเช้า</h2>
+
+      <div id="deathAnnouncementBox" class="death-banner">
+        <div class="death-fx" id="deathFx">🩸</div>
+        <p id="morningSummaryText" style="margin: 0; font-size: 1rem; line-height: 1.5;"></p>
+      </div>
+
+      <h3 style="margin-top: 18px;">🗳️ โหวตประหารคนต้องสงสัย (1 คน)</h3>
+      <p class="subtitle">พูดคุยถกเถียงกัน แล้วเลือกผู้เล่นที่ต้องการโหวตออก</p>
+      <div id="voteTargetList" class="target-grid"></div>
+    </section>
+
+    <!-- หน้า 6: จบเกม -->
+    <section id="screenEnd" class="hidden" style="text-align: center;">
+      <h2 id="winnerHeading">จบเกม</h2>
+      <p class="subtitle" id="winnerSubtext"></p>
+      <ul class="player-list" id="finalRevealList"></ul>
+      <button type="button" class="btn-primary" id="restartGameBtn">เล่นรอบใหม่อีกครั้ง</button>
     </section>
   </main>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=20261130"></script>
 </body>
 </html>

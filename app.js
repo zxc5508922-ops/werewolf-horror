@@ -1,5 +1,6 @@
 const ROLES = {
   WEREWOLF: {
+    key: 'WEREWOLF',
     name: 'หมาป่า',
     faction: 'ฝ่ายหมาป่า',
     factionClass: 'faction-wolf',
@@ -7,6 +8,7 @@ const ROLES = {
     desc: 'ตื่นในเวลากลางคืนเพื่อเลือกขย้ำเหยื่อ 1 คน เป้าหมายคือทำให้ฝ่ายหมาป่ามีจำนวนไม่น้อยกว่าชาวบ้าน'
   },
   SEER: {
+    key: 'SEER',
     name: 'ผู้หยั่งรู้',
     faction: 'ฝ่ายชาวบ้าน',
     factionClass: 'faction-village',
@@ -14,6 +16,7 @@ const ROLES = {
     desc: 'ตื่นในเวลากลางคืนเพื่อส่องดูผู้เล่น 1 คนว่าอยู่ฝ่ายหมาป่าหรือฝ่ายชาวบ้าน'
   },
   BODYGUARD: {
+    key: 'BODYGUARD',
     name: 'บอดี้การ์ด',
     faction: 'ฝ่ายชาวบ้าน',
     factionClass: 'faction-village',
@@ -21,6 +24,7 @@ const ROLES = {
     desc: 'เลือกปกป้องผู้เล่น 1 คนในตอนกลางคืนให้รอดจากการถูกหมาป่าโจมตี'
   },
   CURSED: {
+    key: 'CURSED',
     name: 'ผู้ถูกสาป',
     faction: 'ฝ่ายชาวบ้าน (เปลี่ยนฝ่ายได้)',
     factionClass: 'faction-village',
@@ -28,6 +32,7 @@ const ROLES = {
     desc: 'เริ่มต้นอยู่ฝ่ายชาวบ้าน แต่หากถูกหมาป่ากัดในเวลากลางคืนจะแปรสภาพเป็นหมาป่าแทน'
   },
   VILLAGER: {
+    key: 'VILLAGER',
     name: 'ชาวบ้าน',
     faction: 'ฝ่ายชาวบ้าน',
     factionClass: 'faction-village',
@@ -42,9 +47,20 @@ let selectedAvatar = '🕯️';
 let players = [];
 let revealIndex = 0;
 
+let nightCount = 1;
+let nightSteps = [];
+let nightStepIndex = 0;
+let protectedPlayerId = null;
+let lastProtectedPlayerId = null;
+let wolfTargetId = null;
+let cursedTurnedWolfId = null;
+
 const screenSetup = document.getElementById('screenSetup');
 const screenReveal = document.getElementById('screenReveal');
 const screenLobby = document.getElementById('screenLobby');
+const screenNight = document.getElementById('screenNight');
+const screenDay = document.getElementById('screenDay');
+const screenEnd = document.getElementById('screenEnd');
 
 const avatarPicker = document.getElementById('avatarPicker');
 const uploadAvatar = document.getElementById('uploadAvatar');
@@ -64,9 +80,24 @@ const cardRoleDesc = document.getElementById('cardRoleDesc');
 const openCardBtn = document.getElementById('openCardBtn');
 const closeAndNextBtn = document.getElementById('closeAndNextBtn');
 
+const nightBadge = document.getElementById('nightBadge');
+const nightStepTitle = document.getElementById('nightStepTitle');
+const nightStepDesc = document.getElementById('nightStepDesc');
+const nightHandoffBox = document.getElementById('nightHandoffBox');
+const nightHandoffText = document.getElementById('nightHandoffText');
+const nightReadyBtn = document.getElementById('nightReadyBtn');
+const nightActionBox = document.getElementById('nightActionBox');
+const nightTargetList = document.getElementById('nightTargetList');
+const seerResultBox = document.getElementById('seerResultBox');
+const nightConfirmBtn = document.getElementById('nightConfirmBtn');
+
+const dayBadge = document.getElementById('dayBadge');
+const deathAnnouncementBox = document.getElementById('deathAnnouncementBox');
+const morningSummaryText = document.getElementById('morningSummaryText');
+const voteTargetList = document.getElementById('voteTargetList');
+
 function clearSelectedAvatars() {
-  const opts = document.querySelectorAll('.avatar-opt');
-  opts.forEach(el => el.classList.remove('selected'));
+  document.querySelectorAll('.avatar-opt').forEach(el => el.classList.remove('selected'));
 }
 
 avatarPicker.addEventListener('click', (e) => {
@@ -162,20 +193,22 @@ function buildDeck(count) {
   return deck;
 }
 
-function switchScreen(target) {
-  [screenSetup, screenReveal, screenLobby].forEach(el => el.classList.add('hidden'));
+function switchScreen(target, isDay = false) {
+  [screenSetup, screenReveal, screenLobby, screenNight, screenDay, screenEnd]
+    .forEach(el => el.classList.add('hidden'));
   target.classList.remove('hidden');
+  document.body.classList.toggle('daytime', isDay);
 }
 
 startBtn.addEventListener('click', () => {
   const deck = buildDeck(players.length);
   players = players.map((p, idx) => ({
     ...p,
-    role: deck[idx],
+    role: { ...deck[idx] },
     alive: true
   }));
   revealIndex = 0;
-  switchScreen(screenReveal);
+  switchScreen(screenReveal, false);
   setupRevealTurn();
 });
 
@@ -211,7 +244,7 @@ closeAndNextBtn.addEventListener('click', () => {
       setupRevealTurn();
     } else {
       renderLobby();
-      switchScreen(screenLobby);
+      switchScreen(screenLobby, false);
     }
   }, 400);
 });
@@ -229,6 +262,263 @@ function renderLobby() {
   `).join('');
 }
 
-document.getElementById('nextPhaseBtn').addEventListener('click', () => {
-  alert('เรียบร้อย! พร้อมต่อระบบกลางคืนและกลางวันในขั้นถัดไป');
+document.getElementById('beginNightBtn').addEventListener('click', () => {
+  nightCount = 1;
+  startNightPhase();
+});
+
+function startNightPhase() {
+  protectedPlayerId = null;
+  wolfTargetId = null;
+  cursedTurnedWolfId = null;
+  nightStepIndex = 0;
+  nightSteps = [];
+
+  const alive = players.filter(p => p.alive);
+  const hasBodyguard = alive.some(p => p.role.key === 'BODYGUARD');
+  const hasWolf = alive.some(p => p.role.key === 'WEREWOLF');
+  const hasSeer = alive.some(p => p.role.key === 'SEER');
+
+  if (hasBodyguard) nightSteps.push('BODYGUARD');
+  if (hasWolf) nightSteps.push('WEREWOLF');
+  if (hasSeer) nightSteps.push('SEER');
+
+  switchScreen(screenNight, false);
+  nightBadge.textContent = `🌙 คืนที่ ${nightCount}`;
+
+  if (nightSteps.length === 0) {
+    resolveNightToDay();
+    return;
+  }
+  prepareNightStep();
+}
+
+function prepareNightStep() {
+  const step = nightSteps[nightStepIndex];
+  seerResultBox.classList.add('hidden');
+  seerResultBox.textContent = '';
+  nightConfirmBtn.classList.add('hidden');
+  nightActionBox.classList.add('hidden');
+  nightHandoffBox.classList.remove('hidden');
+
+  if (step === 'BODYGUARD') {
+    const bgPlayers = players.filter(p => p.alive && p.role.key === 'BODYGUARD');
+    nightStepTitle.textContent = '🗡️ บอดี้การ์ดตื่นขึ้น';
+    nightStepDesc.textContent = 'เลือกผู้เล่นที่ยังมีชีวิต 1 คนเพื่อปกป้องในคืนนี้';
+    nightHandoffText.textContent = `ส่งเครื่องให้บอดี้การ์ด (${bgPlayers.map(p => p.name).join(', ')})`;
+  } else if (step === 'WEREWOLF') {
+    const wolves = players.filter(p => p.alive && p.role.key === 'WEREWOLF');
+    nightStepTitle.textContent = '🐺 ฝูงหมาป่าตื่นขึ้น';
+    nightStepDesc.textContent = 'เลือกเหยื่อ 1 คนเพื่อขย้ำในคืนนี้';
+    nightHandoffText.textContent = `ส่งเครื่องให้หมาป่า (${wolves.map(p => p.name).join(', ')})`;
+  } else if (step === 'SEER') {
+    const seers = players.filter(p => p.alive && p.role.key === 'SEER');
+    nightStepTitle.textContent = '🔮 ผู้หยั่งรู้ตื่นขึ้น';
+    nightStepDesc.textContent = 'เลือกผู้เล่น 1 คนเพื่อส่องดูฝ่ายของเป้าหมาย';
+    nightHandoffText.textContent = `ส่งเครื่องให้ผู้หยั่งรู้ (${seers.map(p => p.name).join(', ')})`;
+  }
+}
+
+nightReadyBtn.addEventListener('click', () => {
+  nightHandoffBox.classList.add('hidden');
+  nightActionBox.classList.remove('hidden');
+  renderNightTargets(nightSteps[nightStepIndex]);
+});
+
+function renderNightTargets(step) {
+  const alive = players.filter(p => p.alive);
+  nightTargetList.innerHTML = '';
+
+  alive.forEach(target => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'target-btn';
+
+    let disabled = false;
+    let note = '';
+
+    if (step === 'BODYGUARD' && target.id === lastProtectedPlayerId) {
+      disabled = true;
+      note = ' (ห้ามปกป้องซ้ำสองคืนติด)';
+    }
+    if (step === 'WEREWOLF' && target.role.key === 'WEREWOLF') {
+      disabled = true;
+      note = ' (พวกเดียวกัน)';
+    }
+    if (step === 'SEER' && target.role.key === 'SEER') {
+      disabled = true;
+      note = ' (ตัวเอง)';
+    }
+
+    btn.disabled = disabled;
+    btn.innerHTML = `
+      <span class="player-info">
+        <span class="mini-avatar">${renderAvatar(target.avatar, target.name)}</span>
+        <span>${target.name}${note}</span>
+      </span>
+      <span>เลือก</span>
+    `;
+
+    btn.addEventListener('click', () => handleNightChoice(step, target));
+    nightTargetList.appendChild(btn);
+  });
+}
+
+function handleNightChoice(step, target) {
+  if (step === 'BODYGUARD') {
+    protectedPlayerId = target.id;
+    lastProtectedPlayerId = target.id;
+    advanceNightStep();
+  } else if (step === 'WEREWOLF') {
+    wolfTargetId = target.id;
+    advanceNightStep();
+  } else if (step === 'SEER') {
+    const isWolf = target.role.key === 'WEREWOLF';
+    seerResultBox.classList.remove('hidden');
+    seerResultBox.innerHTML = isWolf
+      ? `🔮 ผลนิมิต: <b>${target.name}</b> อยู่ <span style="color:#fca5a5;">ฝ่ายหมาป่า</span>`
+      : `🔮 ผลนิมิต: <b>${target.name}</b> อยู่ <span style="color:#7dd3fc;">ฝ่ายชาวบ้าน</span>`;
+    nightTargetList.querySelectorAll('button').forEach(b => (b.disabled = true));
+    nightConfirmBtn.classList.remove('hidden');
+  }
+}
+
+nightConfirmBtn.addEventListener('click', () => {
+  advanceNightStep();
+});
+
+function advanceNightStep() {
+  nightStepIndex++;
+  if (nightStepIndex < nightSteps.length) {
+    prepareNightStep();
+  } else {
+    resolveNightToDay();
+  }
+}
+
+function resolveNightToDay() {
+  let summary = '';
+  let hadDeath = false;
+
+  if (wolfTargetId) {
+    const victim = players.find(p => p.id === wolfTargetId);
+    if (victim && victim.alive) {
+      if (victim.id === protectedPlayerId) {
+        summary = `เมื่อคืนหมาป่าเข้าจู่โจม <b>${victim.name}</b> แต่บอดี้การ์ดปกป้องไว้ได้ทันท่วงที! ไม่มีผู้เสียชีวิตในคืนนี้`;
+      } else if (victim.role.key === 'CURSED') {
+        victim.role = { ...ROLES.WEREWOLF };
+        cursedTurnedWolfId = victim.id;
+        summary = `คืนนี้มีเสียงโหยหวนดังก้องป่าลึก... แต่ไม่มีร่างไร้วิญญาณในหมู่บ้าน (คำสาปบางอย่างอาจถูกปลุกขึ้นแล้ว)`;
+      } else {
+        victim.alive = false;
+        hadDeath = true;
+        summary = `เมื่อคืน <b>${victim.name}</b> ถูกหมาป่าขย้ำเสียชีวิตอย่างสยดสยอง!`;
+      }
+    }
+  } else {
+    summary = 'คืนอันเงียบสงบผ่านพ้นไป ไม่มีผู้ใดถูกหมาป่าทำร้ายเมื่อคืนนี้';
+  }
+
+  if (checkWinCondition()) return;
+  openDayPhase(summary, hadDeath);
+}
+
+function openDayPhase(summary, hadDeath) {
+  switchScreen(screenDay, true);
+  dayBadge.textContent = `☀️ เช้าวันที่ ${nightCount}`;
+  morningSummaryText.innerHTML = summary;
+
+  deathAnnouncementBox.classList.remove('has-death');
+  if (hadDeath) {
+    void deathAnnouncementBox.offsetWidth;
+    deathAnnouncementBox.classList.add('has-death');
+  }
+
+  renderVoteTargets();
+}
+
+function renderVoteTargets() {
+  const alive = players.filter(p => p.alive);
+  voteTargetList.innerHTML = '';
+
+  alive.forEach(candidate => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'target-btn';
+    btn.innerHTML = `
+      <span class="player-info">
+        <span class="mini-avatar">${renderAvatar(candidate.avatar, candidate.name)}</span>
+        <span>${candidate.name}</span>
+      </span>
+      <span>โหวตออก</span>
+    `;
+    btn.addEventListener('click', () => handleDayVote(candidate));
+    voteTargetList.appendChild(btn);
+  });
+
+  const skipBtn = document.createElement('button');
+  skipBtn.type = 'button';
+  skipBtn.className = 'btn-secondary';
+  skipBtn.textContent = 'งดโหวตในวันนี้ (เข้าสู่คืนถัดไป)';
+  skipBtn.addEventListener('click', () => {
+    if (checkWinCondition()) return;
+    nightCount++;
+    startNightPhase();
+  });
+  voteTargetList.appendChild(skipBtn);
+}
+
+function handleDayVote(candidate) {
+  candidate.alive = false;
+  if (checkWinCondition()) return;
+  nightCount++;
+  startNightPhase();
+}
+
+function checkWinCondition() {
+  const alive = players.filter(p => p.alive);
+  const wolvesAlive = alive.filter(p => p.role.key === 'WEREWOLF').length;
+  const villagersAlive = alive.length - wolvesAlive;
+
+  if (wolvesAlive === 0) {
+    showEndScreen('🎉 ฝ่ายชาวบ้านชนะ!', 'หมาป่าทั้งหมดถูกกำจัดออกจากหมู่บ้านเรียบร้อยแล้ว');
+    return true;
+  }
+  if (wolvesAlive >= villagersAlive) {
+    showEndScreen('🐺 ฝ่ายหมาป่าชนะ!', 'ฝูงหมาป่าครองความมืดเหนือหมู่บ้านได้สำเร็จ');
+    return true;
+  }
+  return false;
+}
+
+function showEndScreen(title, subtext) {
+  switchScreen(screenEnd, false);
+  document.getElementById('winnerHeading').textContent = title;
+  document.getElementById('winnerSubtext').textContent = subtext;
+
+  const finalList = document.getElementById('finalRevealList');
+  finalList.innerHTML = players.map((p, i) => {
+    const statusText = p.alive ? 'ยังมีชีวิต' : 'เสียชีวิต';
+    const extraTag = p.id === cursedTurnedWolfId ? ' • เคยเป็นผู้ถูกสาป' : '';
+    return `
+      <li class="player-item ${p.alive ? '' : 'dead'}">
+        <div class="player-info">
+          <div class="mini-avatar">${renderAvatar(p.avatar, p.name)}</div>
+          <div>
+            <div>${i + 1}. ${p.name}</div>
+            <div style="font-size: 0.8rem; color: #9ca3af;">${p.role.art} ${p.role.name} (${p.role.faction}) • ${statusText}${extraTag}</div>
+          </div>
+        </div>
+      </li>
+    `;
+  }).join('');
+}
+
+document.getElementById('restartGameBtn').addEventListener('click', () => {
+  players = [];
+  revealIndex = 0;
+  nightCount = 1;
+  lastProtectedPlayerId = null;
+  renderSetupList();
+  switchScreen(screenSetup, false);
 });
