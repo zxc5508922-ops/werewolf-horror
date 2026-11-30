@@ -276,9 +276,28 @@ button:active { transform: scale(0.97); }
 .role-title { font-size: 1.45rem; font-weight: 800; margin-bottom: 8px; color: #fff; }
 .role-desc { font-size: 0.9rem; line-height: 1.5; color: #d1d5db; margin: 0; }
 
-.phase-badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; margin-bottom: 8px; }
+.phase-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.phase-badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; }
 .night-badge { background: rgba(153, 27, 27, 0.3); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.45); }
 .day-badge { background: rgba(245, 158, 11, 0.22); color: #fcd34d; border: 1px solid rgba(251, 191, 36, 0.45); }
+
+.timer-pill {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f9fafb;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 
 .handoff-box {
   background: rgba(15, 23, 42, 0.85);
@@ -346,6 +365,11 @@ button:active { transform: scale(0.97); }
   padding: 12px;
 }
 
+.wolf-chat-box {
+  background: #1a090c;
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
 .chat-header {
   font-size: 0.9rem;
   font-weight: 700;
@@ -353,11 +377,15 @@ button:active { transform: scale(0.97); }
   margin-bottom: 8px;
 }
 
+.wolf-chat-header {
+  color: #f87171;
+}
+
 .chat-messages {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 170px;
+  max-height: 160px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -373,10 +401,18 @@ button:active { transform: scale(0.97); }
   word-break: break-word;
 }
 
+.wolf-chat-box .chat-item {
+  background: #290e14;
+}
+
 .chat-sender {
   font-weight: 700;
   color: #fcd34d;
   margin-right: 6px;
+}
+
+.wolf-chat-box .chat-sender {
+  color: #fca5a5;
 }
 
 .chat-time {
