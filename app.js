@@ -5,6 +5,7 @@ import {
   set,
   get,
   update,
+  push,
   onValue,
   off
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -134,6 +135,11 @@ const deathAnnouncementBox = document.getElementById('deathAnnouncementBox');
 const morningSummaryText = document.getElementById('morningSummaryText');
 const voteTargetList = document.getElementById('voteTargetList');
 const voteCountText = document.getElementById('voteCountText');
+
+const roomChatBox = document.getElementById('roomChatBox');
+const chatMessages = document.getElementById('chatMessages');
+const chatInput = document.getElementById('chatInput');
+const sendChatBtn = document.getElementById('sendChatBtn');
 
 let dbInstance = null;
 
@@ -346,6 +352,7 @@ startLocalGameBtn.addEventListener('click', () => {
     morningSummary: '',
     hadDeath: false,
     votes: {},
+    messages: {},
     winnerTitle: '',
     winnerSubtext: '',
     players: playersMap
@@ -375,6 +382,7 @@ createRoomBtn.addEventListener('click', async () => {
     morningSummary: '',
     hadDeath: false,
     votes: {},
+    messages: {},
     winnerTitle: '',
     winnerSubtext: '',
     players: {
@@ -455,11 +463,58 @@ function isHost() {
   return true;
 }
 
+function renderChatMessages() {
+  if (!roomState || !roomState.messages) {
+    chatMessages.innerHTML = '<li class="hint-text" style="text-align:center;">ยังไม่มีข้อความในห้องนี้</li>';
+    return;
+  }
+  const list = Object.values(roomState.messages)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+    .slice(-40);
+  chatMessages.innerHTML = list.map(msg => `
+    <li class="chat-item">
+      <span class="chat-sender">${msg.sender || 'ผู้เล่น'}:</span>
+      <span>${msg.text || ''}</span>
+      <span class="chat-time">${msg.time || ''}</span>
+    </li>
+  `).join('');
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+async function sendRoomMessage() {
+  const text = chatInput.value.trim();
+  if (!text) return;
+  const me = getMyPlayer();
+  const senderName = (me && me.name) || nameInput.value.trim() || 'ผู้เล่น';
+  const timeStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+  const payload = { sender: senderName, text, time: timeStr, createdAt: Date.now() };
+
+  if (mode === 'online' && currentRoomRef) {
+    await push(ref(dbInstance, `rooms/${currentRoomCode}/messages`), payload);
+  } else if (roomState) {
+    const id = 'm_' + Date.now();
+    roomState.messages = { ...(roomState.messages || {}), [id]: payload };
+    renderChatMessages();
+  }
+  chatInput.value = '';
+}
+
+sendChatBtn.addEventListener('click', sendRoomMessage);
+chatInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') sendRoomMessage();
+});
+
 function renderState() {
   if (!roomState) {
+    roomChatBox.classList.add('hidden');
     switchScreen(screenRoom, false);
     return;
   }
+
+  const showChat = roomState.phase === 'LOBBY' || roomState.phase === 'DAY';
+  roomChatBox.classList.toggle('hidden', !showChat);
+  if (showChat) renderChatMessages();
+
   if (roomState.phase === 'LOBBY') {
     renderLobbyScreen();
     switchScreen(screenLobby, false);
@@ -515,6 +570,7 @@ leaveRoomBtn.addEventListener('click', () => {
   currentRoomCode = null;
   currentRoomRef = null;
   roomState = null;
+  roomChatBox.classList.add('hidden');
   switchScreen(screenRoom, false);
 });
 
@@ -911,6 +967,7 @@ document.getElementById('restartGameBtn').addEventListener('click', async () => 
     morningSummary: '',
     hadDeath: false,
     votes: {},
+    messages: {},
     winnerTitle: '',
     winnerSubtext: '',
     players: playersCopy
