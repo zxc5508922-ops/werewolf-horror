@@ -1,4 +1,4 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getDatabase,
   ref,
@@ -140,7 +140,7 @@ function loadSavedConfig() {
   }
 }
 
-function initFirebaseFromConfig(cfg) {
+async function initFirebaseFromConfig(cfg) {
   if (!cfg || !cfg.apiKey || !cfg.databaseURL || !cfg.projectId) {
     dbInstance = null;
     configStatus.textContent = 'ยังไม่ได้ตั้งค่า Firebase Config';
@@ -148,7 +148,12 @@ function initFirebaseFromConfig(cfg) {
     return false;
   }
   try {
-    const app = initializeApp(cfg, 'werewolf_mp_app_' + cfg.projectId);
+    const existingApps = getApps();
+    for (const oldApp of existingApps) {
+      await deleteApp(oldApp);
+    }
+    const appName = 'werewolf_mp_' + Date.now();
+    const app = initializeApp(cfg, appName);
     dbInstance = getDatabase(app);
     configStatus.textContent = 'พร้อมเชื่อมต่อ Firebase แล้ว (' + cfg.projectId + ')';
     configStatus.classList.add('ok');
@@ -165,21 +170,22 @@ if (savedCfg) {
   fbApiKey.value = savedCfg.apiKey || '';
   fbDatabaseUrl.value = savedCfg.databaseURL || '';
   fbProjectId.value = savedCfg.projectId || '';
-  if (initFirebaseFromConfig(savedCfg)) {
-    configFields.classList.add('hidden');
-  }
+  initFirebaseFromConfig(savedCfg).then((ok) => {
+    if (ok) configFields.classList.add('hidden');
+  });
 }
 
 toggleConfigBtn.addEventListener('click', () => configFields.classList.toggle('hidden'));
 
-saveConfigBtn.addEventListener('click', () => {
+saveConfigBtn.addEventListener('click', async () => {
   const cfg = {
     apiKey: fbApiKey.value.trim(),
     databaseURL: fbDatabaseUrl.value.trim(),
     projectId: fbProjectId.value.trim()
   };
   localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(cfg));
-  if (initFirebaseFromConfig(cfg)) configFields.classList.add('hidden');
+  const ok = await initFirebaseFromConfig(cfg);
+  if (ok) configFields.classList.add('hidden');
 });
 
 function setMode(nextMode) {
