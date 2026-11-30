@@ -1,3 +1,512 @@
+import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getDatabase,
+  ref,
+  set,
+  get,
+  update,
+  push,
+  onValue,
+  off
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const DAY_DURATION_SEC = 120;   // กลางวัน 2 นาที
+const NIGHT_DURATION_SEC = 90;  // กลางคืน 1.5 นาที
+
+const ROLES = {
+  WEREWOLF: {
+    key: 'WEREWOLF',
+    name: 'หมาป่า',
+    faction: 'ฝ่ายหมาป่า',
+    factionClass: 'faction-wolf',
+    art: '🐺',
+    desc: 'ตื่นในเวลากลางคืนเพื่อเลือกขย้ำเหยื่อ 1 คน และคุยแชทลับกับหมาป่าตัวอื่นได้ เป้าหมายคือทำให้ฝ่ายหมาป่ามีจำนวนไม่น้อยกว่าชาวบ้าน'
+  },
+  SEER: {
+    key: 'SEER',
+    name: 'ผู้หยั่งรู้',
+    faction: 'ฝ่ายชาวบ้าน',
+    factionClass: 'faction-village',
+    art: '🔮',
+    desc: 'ตื่นในเวลากลางคืนเพื่อส่องดูผู้เล่น 1 คนว่าอยู่ฝ่ายหมาป่าหรือฝ่ายชาวบ้าน'
+  },
+  BODYGUARD: {
+    key: 'BODYGUARD',
+    name: 'บอดี้การ์ด',
+    faction: 'ฝ่ายชาวบ้าน',
+    factionClass: 'faction-village',
+    art: '🗡️',
+    desc: 'เลือกปกป้องผู้เล่น 1 คนในตอนกลางคืนให้รอดจากการถูกหมาป่าโจมตี'
+  },
+  CURSED: {
+    key: 'CURSED',
+    name: 'ผู้ถูกสาป',
+    faction: 'ฝ่ายชาวบ้าน (เปลี่ยนฝ่ายได้)',
+    factionClass: 'faction-village',
+    art: '🩸',
+    desc: 'เริ่มต้นอยู่ฝ่ายชาวบ้าน แต่หากถูกหมาป่ากัดในเวลากลางคืนจะแปรสภาพเป็นหมาป่าแทน'
+  },
+  VILLAGER: {
+    key: 'VILLAGER',
+    name: 'ชาวบ้าน',
+    faction: 'ฝ่ายชาวบ้าน',
+    factionClass: 'faction-village',
+    art: '🕯️',
+    desc: 'ใช้การวิเคราะห์และโหวตในตอนกลางวันเพื่อกำจัดหมาป่าทั้งหมด'
+  }
+};
+
+const randomNames = ['ผู้เฝ้าสุสาน', 'คนตัดไม้', 'แม่มดป่าลึก', 'นายพราน', 'ผู้พเนจร', 'นักบวชเร้นกาย', 'ช่างตีเหล็ก', 'เด็กเลี้ยงแกะ'];
+const CONFIG_STORAGE_KEY = 'werewolf_fb_config_v1';
+const DEVICE_ID_KEY = 'werewolf_device_id_v1';
+
+const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAGveCRSgSFTMSRfkx9LxNmD4bpfZ6HlqU",
+  databaseURL: "https://werewolf-horror-default-rtdb.firebaseio.com",
+  projectId: "werewolf-horror"
+};
+
+const deviceId = localStorage.getItem(DEVICE_ID_KEY) || ('dev_' + Math.random().toString(36).slice(2, 10));
+localStorage.setItem(DEVICE_ID_KEY, deviceId);
+
+let mode = 'online';
+let selectedAvatar = '🕯️';
+let localPlayers = [];
+let currentRoomCode = null;
+let currentRoomRef = null;
+let roomState = null;
+let localRevealIndex = 0;
+let phaseTimerInterval = null;
+let autoAdvanceLock = false;
+
+const screenRoom = document.getElementById('screenRoom');
+const screenLobby = document.getElementById('screenLobby');
+const screenReveal = document.getElementById('screenReveal');
+const screenNight = document.getElementById('screenNight');
+const screenDay = document.getElementById('screenDay');
+const screenEnd = document.getElementById('screenEnd');
+
+const tabOnline = document.getElementById('tabOnline');
+const tabLocal = document.getElementById('tabLocal');
+const firebaseConfigBox = document.getElementById('firebaseConfigBox');
+const configFields = document.getElementById('configFields');
+const toggleConfigBtn = document.getElementById('toggleConfigBtn');
+const fbApiKey = document.getElementById('fbApiKey');
+const fbDatabaseUrl = document.getElementById('fbDatabaseUrl');
+const fbProjectId = document.getElementById('fbProjectId');
+const saveConfigBtn = document.getElementById('saveConfigBtn');
+const configStatus = document.getElementById('configStatus');
+
+const avatarPicker = document.getElementById('avatarPicker');
+const uploadAvatar = document.getElementById('uploadAvatar');
+const nameInput = document.getElementById('nameInput');
+const randomBtn = document.getElementById('randomBtn');
+const onlineRoomControls = document.getElementById('onlineRoomControls');
+const localRoomControls = document.getElementById('localRoomControls');
+const createRoomBtn = document.getElementById('createRoomBtn');
+const joinCodeInput = document.getElementById('joinCodeInput');
+const joinRoomBtn = document.getElementById('joinRoomBtn');
+const addLocalPlayerBtn = document.getElementById('addLocalPlayerBtn');
+const localPlayerList = document.getElementById('localPlayerList');
+const startLocalGameBtn = document.getElementById('startLocalGameBtn');
+
+const lobbyRoomCode = document.getElementById('lobbyRoomCode');
+const lobbyList = document.getElementById('lobbyList');
+const lobbySubtitle = document.getElementById('lobbySubtitle');
+const hostDistributeBtn = document.getElementById('hostDistributeBtn');
+const leaveRoomBtn = document.getElementById('leaveRoomBtn');
+
+const revealPlayerName = document.getElementById('revealPlayerName');
+const turnLabel = document.getElementById('turnLabel');
+const cardArt = document.getElementById('cardArt');
+const cardFaction = document.getElementById('cardFaction');
+const cardRoleName = document.getElementById('cardRoleName');
+const cardRoleDesc = document.getElementById('cardRoleDesc');
+const confirmRoleSeenBtn = document.getElementById('confirmRoleSeenBtn');
+const seenProgressText = document.getElementById('seenProgressText');
+
+const nightBadge = document.getElementById('nightBadge');
+const nightTimerText = document.getElementById('nightTimerText');
+const nightStepTitle = document.getElementById('nightStepTitle');
+const nightStepDesc = document.getElementById('nightStepDesc');
+const nightWaitingBox = document.getElementById('nightWaitingBox');
+const nightWaitingText = document.getElementById('nightWaitingText');
+const nightActionBox = document.getElementById('nightActionBox');
+const nightTargetList = document.getElementById('nightTargetList');
+const seerResultBox = document.getElementById('seerResultBox');
+const nightConfirmBtn = document.getElementById('nightConfirmBtn');
+const skipNightBtn = document.getElementById('skipNightBtn');
+
+const dayBadge = document.getElementById('dayBadge');
+const dayTimerText = document.getElementById('dayTimerText');
+const deathAnnouncementBox = document.getElementById('deathAnnouncementBox');
+const morningSummaryText = document.getElementById('morningSummaryText');
+const voteTargetList = document.getElementById('voteTargetList');
+const voteCountText = document.getElementById('voteCountText');
+const skipDayBtn = document.getElementById('skipDayBtn');
+
+const roomChatBox = document.getElementById('roomChatBox');
+const chatMessages = document.getElementById('chatMessages');
+const chatInput = document.getElementById('chatInput');
+const sendChatBtn = document.getElementById('sendChatBtn');
+
+const wolfChatBox = document.getElementById('wolfChatBox');
+const wolfChatMessages = document.getElementById('wolfChatMessages');
+const wolfChatInput = document.getElementById('wolfChatInput');
+const sendWolfChatBtn = document.getElementById('sendWolfChatBtn');
+
+let dbInstance = null;
+
+function normalizeConfig(cfg) {
+  const apiKey = (cfg.apiKey || '').trim();
+  let databaseURL = (cfg.databaseURL || '').trim();
+  const projectId = (cfg.projectId || '').trim();
+
+  if (databaseURL && !databaseURL.startsWith('http://') && !databaseURL.startsWith('https://')) {
+    databaseURL = 'https://' + databaseURL;
+  }
+  databaseURL = databaseURL.replace(/\/+$/, '');
+
+  return { apiKey, databaseURL, projectId };
+}
+
+function loadSavedConfig() {
+  try {
+    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed.databaseURL || parsed.databaseURL.includes('[') || parsed.databaseURL.includes(']')) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function initFirebaseFromConfig(rawCfg) {
+  const cfg = normalizeConfig(rawCfg || {});
+  if (!cfg.apiKey || !cfg.databaseURL || !cfg.projectId) {
+    dbInstance = null;
+    configStatus.textContent = 'ยังไม่ได้ตั้งค่า Firebase Config';
+    configStatus.classList.remove('ok');
+    return false;
+  }
+  try {
+    const existingApps = getApps();
+    for (const oldApp of existingApps) {
+      await deleteApp(oldApp);
+    }
+    const appName = 'werewolf_mp_' + Date.now();
+    const app = initializeApp(cfg, appName);
+    dbInstance = getDatabase(app, cfg.databaseURL);
+    configStatus.textContent = 'พร้อมเชื่อมต่อ Firebase แล้ว (' + cfg.projectId + ')';
+    configStatus.classList.add('ok');
+    return true;
+  } catch (err) {
+    configStatus.textContent = 'ตั้งค่า Config ไม่ถูกต้อง: ' + err.message;
+    configStatus.classList.remove('ok');
+    return false;
+  }
+}
+
+const activeCfg = loadSavedConfig() || DEFAULT_FIREBASE_CONFIG;
+localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(activeCfg));
+fbApiKey.value = activeCfg.apiKey || '';
+fbDatabaseUrl.value = activeCfg.databaseURL || '';
+fbProjectId.value = activeCfg.projectId || '';
+initFirebaseFromConfig(activeCfg).then((ok) => {
+  if (ok) configFields.classList.add('hidden');
+});
+
+toggleConfigBtn.addEventListener('click', () => configFields.classList.toggle('hidden'));
+
+saveConfigBtn.addEventListener('click', async () => {
+  const cfg = normalizeConfig({
+    apiKey: fbApiKey.value,
+    databaseURL: fbDatabaseUrl.value,
+    projectId: fbProjectId.value
+  });
+  localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+  const ok = await initFirebaseFromConfig(cfg);
+  if (ok) configFields.classList.add('hidden');
+});
+
+function setMode(nextMode) {
+  mode = nextMode;
+  tabOnline.classList.toggle('active', mode === 'online');
+  tabLocal.classList.toggle('active', mode === 'local');
+  firebaseConfigBox.classList.toggle('hidden', mode !== 'online');
+  onlineRoomControls.classList.toggle('hidden', mode !== 'online');
+  localRoomControls.classList.toggle('hidden', mode !== 'local');
+}
+
+tabOnline.addEventListener('click', () => setMode('online'));
+tabLocal.addEventListener('click', () => setMode('local'));
+
+function clearSelectedAvatars() {
+  document.querySelectorAll('.avatar-opt').forEach(el => el.classList.remove('selected'));
+}
+
+avatarPicker.addEventListener('click', (e) => {
+  const btn = e.target.closest('.avatar-opt');
+  if (!btn || !btn.dataset.avatar) return;
+  clearSelectedAvatars();
+  btn.classList.add('selected');
+  selectedAvatar = btn.dataset.avatar;
+});
+
+uploadAvatar.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    selectedAvatar = String(reader.result);
+    clearSelectedAvatars();
+    uploadAvatar.parentElement.classList.add('selected');
+  };
+  reader.readAsDataURL(file);
+});
+
+randomBtn.addEventListener('click', () => {
+  nameInput.value = randomNames[Math.floor(Math.random() * randomNames.length)];
+});
+
+function renderAvatar(avatar, alt) {
+  if (typeof avatar === 'string' && avatar.startsWith('data:image')) {
+    return `<img src="${avatar}" alt="${alt}" />`;
+  }
+  return avatar || '🕯️';
+}
+
+function switchScreen(target, isDay = false) {
+  [screenRoom, screenLobby, screenReveal, screenNight, screenDay, screenEnd]
+    .forEach(el => el.classList.add('hidden'));
+  target.classList.remove('hidden');
+  document.body.classList.toggle('daytime', isDay);
+}
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  return code;
+}
+
+function buildDeck(count) {
+  const wolves = count >= 7 ? 2 : 1;
+  const deck = [];
+  for (let i = 0; i < wolves; i++) deck.push(ROLES.WEREWOLF.key);
+  deck.push(ROLES.SEER.key);
+  if (count >= 5) deck.push(ROLES.BODYGUARD.key);
+  if (count >= 6) deck.push(ROLES.CURSED.key);
+  while (deck.length < count) deck.push(ROLES.VILLAGER.key);
+
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+function formatSeconds(sec) {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = String(Math.floor(safe / 60)).padStart(2, '0');
+  const s = String(safe % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function getRemainingPhaseSeconds() {
+  if (!roomState || !roomState.phaseEndsAt) return 0;
+  return Math.max(0, Math.ceil((roomState.phaseEndsAt - Date.now()) / 1000));
+}
+
+function stopPhaseTimer() {
+  if (phaseTimerInterval) {
+    clearInterval(phaseTimerInterval);
+    phaseTimerInterval = null;
+  }
+}
+
+function startPhaseTimer() {
+  stopPhaseTimer();
+  autoAdvanceLock = false;
+  if (!roomState || (roomState.phase !== 'DAY' && roomState.phase !== 'NIGHT')) return;
+
+  const updateCountdownUI = async () => {
+    if (!roomState || (roomState.phase !== 'DAY' && roomState.phase !== 'NIGHT')) {
+      stopPhaseTimer();
+      return;
+    }
+    const rem = getRemainingPhaseSeconds();
+    if (roomState.phase === 'DAY') {
+      dayTimerText.textContent = `⏳ ${formatSeconds(rem)}`;
+    } else if (roomState.phase === 'NIGHT') {
+      nightTimerText.textContent = `⏳ ${formatSeconds(rem)}`;
+    }
+
+    if (rem <= 0 && !autoAdvanceLock && isHost()) {
+      autoAdvanceLock = true;
+      if (roomState.phase === 'DAY') {
+        const nextNightCount = (roomState.nightCount || 1) + 1;
+        await startNightFromHost(getPlayersArray(), nextNightCount);
+      } else if (roomState.phase === 'NIGHT') {
+        await resolveNightToDay(
+          roomState.nightCount || 1,
+          roomState.protectedPlayerId || null,
+          roomState.wolfTargetId || null,
+          roomState.cursedTurnedWolfId || null,
+          getPlayersArray()
+        );
+      }
+    }
+  };
+
+  updateCountdownUI();
+  phaseTimerInterval = setInterval(updateCountdownUI, 500);
+}
+
+addLocalPlayerBtn.addEventListener('click', () => {
+  const name = nameInput.value.trim();
+  if (!name) return alert('กรุณาพิมพ์ชื่อผู้เล่นก่อน');
+  localPlayers.push({
+    id: 'p_' + Math.random().toString(36).slice(2, 8),
+    name,
+    avatar: selectedAvatar,
+    roleKey: null,
+    alive: true,
+    seenRole: false
+  });
+  nameInput.value = '';
+  renderLocalPlayers();
+});
+
+window.removeLocalPlayer = function removeLocalPlayer(id) {
+  localPlayers = localPlayers.filter(p => p.id !== id);
+  renderLocalPlayers();
+};
+
+function renderLocalPlayers() {
+  localPlayerList.innerHTML = localPlayers.map((p, i) => `
+    <li class="player-item">
+      <div class="player-info">
+        <div class="mini-avatar">${renderAvatar(p.avatar, p.name)}</div>
+        <span>${i + 1}. ${p.name}</span>
+      </div>
+      <button type="button" class="btn-remove" onclick="removeLocalPlayer('${p.id}')">ลบ</button>
+    </li>
+  `).join('');
+
+  startLocalGameBtn.disabled = localPlayers.length < 4;
+  startLocalGameBtn.textContent = localPlayers.length < 4
+    ? `สุ่มแจกบทบาท (${localPlayers.length}/4 คนขั้นต่ำ)`
+    : `สุ่มแจก 5 บทบาท (${localPlayers.length} คน)`;
+}
+
+startLocalGameBtn.addEventListener('click', () => {
+  const deck = buildDeck(localPlayers.length);
+  const playersMap = {};
+  localPlayers.forEach((p, idx) => {
+    playersMap[p.id] = { ...p, roleKey: deck[idx], alive: true, seenRole: false };
+  });
+  localRevealIndex = 0;
+  roomState = {
+    hostId: localPlayers[0].id,
+    phase: 'REVEAL',
+    nightCount: 1,
+    phaseEndsAt: 0,
+    nightSteps: [],
+    nightStepIndex: 0,
+    protectedPlayerId: null,
+    lastProtectedPlayerId: null,
+    wolfTargetId: null,
+    cursedTurnedWolfId: null,
+    morningSummary: '',
+    hadDeath: false,
+    votes: {},
+    messages: {},
+    wolfMessages: {},
+    winnerTitle: '',
+    winnerSubtext: '',
+    players: playersMap
+  };
+  renderState();
+});
+
+createRoomBtn.addEventListener('click', async () => {
+  if (!dbInstance) {
+    configFields.classList.remove('hidden');
+    return alert('กรุณากรอกและบันทึก Firebase Config ก่อนสร้างห้องออนไลน์');
+  }
+  const name = nameInput.value.trim();
+  if (!name) return alert('กรุณาพิมพ์ชื่อผู้เล่นของคุณก่อน');
+
+  const code = generateRoomCode();
+  const initialState = {
+    hostId: deviceId,
+    phase: 'LOBBY',
+    nightCount: 1,
+    phaseEndsAt: 0,
+    nightSteps: [],
+    nightStepIndex: 0,
+    protectedPlayerId: null,
+    lastProtectedPlayerId: null,
+    wolfTargetId: null,
+    cursedTurnedWolfId: null,
+    morningSummary: '',
+    hadDeath: false,
+    votes: {},
+    messages: {},
+    wolfMessages: {},
+    winnerTitle: '',
+    winnerSubtext: '',
+    players: {
+      [deviceId]: {
+        id: deviceId,
+        name,
+        avatar: selectedAvatar,
+        roleKey: null,
+        alive: true,
+        seenRole: false
+      }
+    }
+  };
+
+  await set(ref(dbInstance, 'rooms/' + code), initialState);
+  subscribeRoom(code);
+});
+
+joinRoomBtn.addEventListener('click', async () => {
+  if (!dbInstance) {
+    configFields.classList.remove('hidden');
+    return alert('กรุณากรอกและบันทึก Firebase Config ก่อนเข้าห้อง');
+  }
+  const name = nameInput.value.trim();
+  const code = joinCodeInput.value.trim().toUpperCase();
+  if (!name) return alert('กรุณาพิมพ์ชื่อผู้เล่นของคุณก่อน');
+  if (!code) return alert('กรุณากรอกรหัสห้อง');
+
+  const snap = await get(ref(dbInstance, 'rooms/' + code));
+  if (!snap.exists()) return alert('ไม่พบรหัสห้องนี้');
+
+  await set(ref(dbInstance, `rooms/${code}/players/${deviceId}`), {
+    id: deviceId,
+    name,
+    avatar: selectedAvatar,
+    roleKey: null,
+    alive: trueเพิ่มฟีเจอร์ครบทั้ง 3 อย่างให้เรียบร้อยแล้วครับ:
+
+* **แชทลับหมาป่า (`wolfMessages`)**: แสดงเฉพาะผู้เล่นที่เป็นหมาป่า (`roleKey === 'WEREWOLF'`) และยังมีชีวิตอยู่ในรอบกลางคืน (`NIGHT`) ชาวบ้านจะไม่เห็นกล่องนี้
+* **จับเวลากลางวัน 2 นาที (120 วินาที)**: พร้อมปุ่ม **ข้ามไปกลางคืน** เมื่อหมดเวลา ระบบจะข้ามไปกลางคืนให้อัตโนมัติ (หรือหากทุกคนโหวตครบแล้วก็ข้ามได้ทันที)
+* **จับเวลากลางคืน 1.5 นาที (90 วินาที)**: พร้อมปุ่ม **ข้ามขั้นตอนนี้ / ข้ามไปกลางวัน** เมื่อหมดเวลา ระบบจะรันขั้นถัดไปหรือสรุปเข้าสู่กลางวันให้อัตโนมัติ
+
+นำโค้ดแบบเต็มทั้ง 3 ไฟล์ด้านล่างไปวางทับไฟล์เดิมบน GitHub (`index.html`, `style.css`, `app.js`) ทีละไฟล์ได้เลยครับ
+
+---
+
+### 1. `index.html` (แบบเต็ม)
+
+```html
 <!DOCTYPE html>
 <html lang="th">
 <head>
@@ -24,131 +533,3 @@
         <div class="config-header">
           <strong>ตั้งค่า Firebase Realtime Database (ฟรี)</strong>
           <button type="button" class="btn-mini" id="toggleConfigBtn">ซ่อน/แสดง</button>
-        </div>
-        <div id="configFields">
-          <p class="hint-text">กรอกค่า Config ของโปรเจกต์ Firebase เพื่อซิงก์ข้อมูลข้ามเครื่อง</p>
-          <input type="text" id="fbApiKey" placeholder="apiKey" />
-          <input type="text" id="fbDatabaseUrl" placeholder="databaseURL (https://...-default-rtdb.firebaseio.com)" />
-          <input type="text" id="fbProjectId" placeholder="projectId" />
-          <button type="button" class="btn-secondary" id="saveConfigBtn">บันทึกการเชื่อมต่อ</button>
-          <div id="configStatus" class="status-note">ยังไม่ได้ตั้งค่า Firebase Config</div>
-        </div>
-      </div>
-
-      <label class="field-label">เลือกอวาตาร์ของคุณ</label>
-      <div class="avatar-picker" id="avatarPicker">
-        <button type="button" class="avatar-opt selected" data-avatar="🕯️">🕯️</button>
-        <button type="button" class="avatar-opt" data-avatar="🦉">🦉</button>
-        <button type="button" class="avatar-opt" data-avatar="🗡️">🗡️</button>
-        <button type="button" class="avatar-opt" data-avatar="🔮">🔮</button>
-        <button type="button" class="avatar-opt" data-avatar="🌲">🌲</button>
-        <label class="avatar-opt" title="อัปโหลดรูปโปรไฟล์">
-          📷
-          <input type="file" id="uploadAvatar" accept="image/*" hidden />
-        </label>
-      </div>
-
-      <label class="field-label">ชื่อผู้เล่น</label>
-      <div class="setup-row">
-        <input type="text" id="nameInput" placeholder="พิมพ์ชื่อผู้เล่น..." maxlength="20" />
-        <button type="button" class="btn-random" id="randomBtn">สุ่มชื่อ</button>
-      </div>
-
-      <div id="onlineRoomControls">
-        <button type="button" class="btn-primary" id="createRoomBtn">สร้างห้องใหม่</button>
-        <div class="join-divider">หรือเข้าร่วมห้องที่มีอยู่</div>
-        <div class="setup-row">
-          <input type="text" id="joinCodeInput" placeholder="กรอกรหัสห้อง (เช่น WOLF84)" maxlength="8" style="text-transform: uppercase;" />
-          <button type="button" class="btn-add" id="joinRoomBtn">เข้าห้อง</button>
-        </div>
-      </div>
-
-      <div id="localRoomControls" class="hidden">
-        <button type="button" class="btn-add" id="addLocalPlayerBtn" style="width: 100%;">เพิ่มผู้เล่นลงรายชื่อ</button>
-        <ul class="player-list" id="localPlayerList"></ul>
-        <button type="button" class="btn-primary" id="startLocalGameBtn" disabled>
-          สุ่มแจกบทบาท (ต้องการอย่างน้อย 4 คน)
-        </button>
-      </div>
-    </section>
-
-    <section id="screenLobby" class="hidden">
-      <div class="room-top-bar">
-        <span class="room-badge" id="lobbyRoomCode">ห้อง: -----</span>
-        <span class="status-pill" id="syncStatusPill">🟢 ซิงก์เรียลไทม์</span>
-      </div>
-      <h2>🕯️ รายชื่อผู้เล่นในหมู่บ้าน</h2>
-      <p class="subtitle" id="lobbySubtitle">รอผู้สร้างห้องกดสุ่มแจกบทบาท (ขั้นต่ำ 4 คน)</p>
-      <ul class="player-list" id="lobbyList"></ul>
-      <button type="button" class="btn-primary hidden" id="hostDistributeBtn" disabled>
-        สุ่มแจก 5 บทบาทและเริ่มดูการ์ด
-      </button>
-      <button type="button" class="btn-secondary" id="leaveRoomBtn">ออกจากห้อง</button>
-    </section>
-
-    <section id="screenReveal" class="hidden reveal-box">
-      <p class="subtitle" id="turnLabel" style="margin-bottom: 4px;">บทบาทลับส่วนตัวของคุณ</p>
-      <h2 id="revealPlayerName">ผู้เล่น: ...</h2>
-      <div class="card-stage is-revealed" id="cardStage">
-        <div class="card-aura"></div>
-        <div class="smoke-layer"></div>
-        <div class="role-card" id="roleCard">
-          <div class="card-face card-front">
-            <div class="card-art" id="cardArt">🐺</div>
-            <span class="faction-pill faction-village" id="cardFaction">ฝ่ายชาวบ้าน</span>
-            <div class="role-title" id="cardRoleName">บทบาท</div>
-            <p class="role-desc" id="cardRoleDesc">คำอธิบายความสามารถ</p>
-          </div>
-        </div>
-      </div>
-      <button type="button" class="btn-primary" id="confirmRoleSeenBtn">รับทราบและเข้าสู่คืนที่ 1</button>
-      <p class="hint-text" id="seenProgressText" style="margin-top: 10px;"></p>
-    </section>
-
-    <section id="screenNight" class="hidden">
-      <div class="phase-badge night-badge" id="nightBadge">🌙 คืนที่ 1</div>
-      <h2 id="nightStepTitle">กำลังเข้าสู่ความมืด</h2>
-      <p class="subtitle" id="nightStepDesc">คำแนะนำสำหรับรอบกลางคืน</p>
-      <div id="nightWaitingBox" class="handoff-box">
-        <p id="nightWaitingText" style="margin: 0;">กำลังรอผู้รับผิดชอบบทบาทนี้ทำหน้าที่...</p>
-      </div>
-      <div id="nightActionBox" class="hidden">
-        <div id="nightTargetList" class="target-grid"></div>
-        <div id="seerResultBox" class="seer-result hidden"></div>
-        <button type="button" class="btn-secondary hidden" id="nightConfirmBtn">ยืนยันและไปขั้นถัดไป</button>
-      </div>
-    </section>
-
-    <section id="screenDay" class="hidden">
-      <div class="phase-badge day-badge" id="dayBadge">☀️ เช้าวันที่ 1</div>
-      <h2>ประกาศผลยามเช้า</h2>
-      <div id="deathAnnouncementBox" class="death-banner">
-        <div class="death-fx">🩸</div>
-        <p id="morningSummaryText" style="margin: 0; font-size: 1rem; line-height: 1.5;"></p>
-      </div>
-      <h3 style="margin-top: 18px;">🗳️ โหวตประหารคนต้องสงสัย</h3>
-      <p class="subtitle" id="voteHintText">เลือกผู้เล่นที่ต้องการโหวตออก (แต่ละคนโหวตได้ 1 ครั้ง)</p>
-      <div id="voteTargetList" class="target-grid"></div>
-      <p class="hint-text" id="voteCountText" style="margin-top: 10px;"></p>
-    </section>
-
-    <section id="screenEnd" class="hidden" style="text-align: center;">
-      <h2 id="winnerHeading">จบเกม</h2>
-      <p class="subtitle" id="winnerSubtext"></p>
-      <ul class="player-list" id="finalRevealList"></ul>
-      <button type="button" class="btn-primary" id="restartGameBtn">เริ่มรอบใหม่ในห้องนี้</button>
-    </section>
-
-    <div id="roomChatBox" class="chat-box hidden">
-      <div class="chat-header">💬 แชทในหมู่บ้าน</div>
-      <ul id="chatMessages" class="chat-messages"></ul>
-      <div class="setup-row" style="margin-bottom: 0; margin-top: 8px;">
-        <input type="text" id="chatInput" placeholder="พิมพ์ข้อความคุยกับคนในห้อง..." maxlength="160" />
-        <button type="button" class="btn-add" id="sendChatBtn">ส่ง</button>
-      </div>
-    </div>
-  </main>
-
-  <script type="module" src="app.js?v=20261130-chat"></script>
-</body>
-</html>
