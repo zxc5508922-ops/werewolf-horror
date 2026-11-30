@@ -7,7 +7,8 @@ import {
   update,
   push,
   onValue,
-  off
+  off,
+  remove
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const DAY_DURATION_SEC = 120;   // กลางวัน 2 นาที
@@ -66,6 +67,13 @@ const DEFAULT_FIREBASE_CONFIG = {
   projectId: "werewolf-horror"
 };
 
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
+};
+
 const deviceId = localStorage.getItem(DEVICE_ID_KEY) || ('dev_' + Math.random().toString(36).slice(2, 10));
 localStorage.setItem(DEVICE_ID_KEY, deviceId);
 
@@ -84,6 +92,14 @@ let soundEnabled = true;
 let audioCtx = null;
 let bgmIntervalId = null;
 let bgmStepIndex = 0;
+
+// WebRTC Voice Chat state
+let localMicStream = null;
+let isMicOpen = false;
+let peerConnections = {};
+let remoteAudioElements = {};
+let voiceSignalRef = null;
+let processedSignalIds = new Set();
 
 function ensureAudioContext() {
   if (!soundEnabled) return null;
@@ -151,11 +167,12 @@ function startBgmLoop() {
 
   bgmIntervalId = setInterval(() => {
     if (!soundEnabled || document.hidden || !audioCtx || audioCtx.state !== 'running') return;
+    if (isMicOpen) return; // ลดเสียง BGM อัตโนมัติขณะเปิดไมค์พูด
     const isNight = roomState && roomState.phase === 'NIGHT';
     const notes = isNight ? nightPattern : dayPattern;
     const freq = notes[bgmStepIndex % notes.length];
     bgmStepIndex++;
-    playTone(freq, isNight ? 1.15 : 0.9, isNight ? 'sine' : 'triangle', 0, isNight ? 0.028 : 0.02);
+    playTone(freq, isNight ? 1.15 : 0.9, isNight ? 'sine' : 'triangle', 0, isNight ? 0.024 : 0.018);
   }, 1250);
 }
 
@@ -188,6 +205,12 @@ soundToggleBtn.addEventListener('click', () => {
   }
 });
 document.body.appendChild(soundToggleBtn);
+
+const voiceControlBar = document.getElementById('voiceControlBar');
+const voiceChannelBadge = document.getElementById('voiceChannelBadge');
+const voicePeerCount = document.getElementById('voicePeerCount');
+const toggleMicBtn = document.getElementById('toggleMicBtn');
+const remoteAudiosContainer = document.getElementById('remoteAudiosContainer');
 
 const screenRoom = document.getElementById('screenRoom');
 const screenLobby = document.getElementById('screenLobby');
@@ -278,6 +301,267 @@ const sendChatBtn = document.getElementById('sendChatBtn');
 
 let dbInstance = null;
 
+// --- WebRTC Voice Functions ---
+function canSpeakInCurrentPhase() {
+  if (!roomState || mode !== 'online') return false;
+  const me = getMyPlayer();
+  if (!me) return false;
+  if (roomState.phase === 'LOBBY' || roomState.phase === 'END') return true;
+  if (roomState.phase === 'DAY') return Boolean(me.alive);
+  if (roomState.phase === 'NIGHT') return Boolean(me.alive && me.roleKey === 'WEREWOLF');
+  return false;
+}
+
+function canHearPeer(peerId) {
+  if (!roomState || !roomState.players) return false;
+  const me = getMyPlayer();
+  const peer = roomState.players[peerId];
+  if (!me || !peer) return false;
+
+  if (roomState.phase === 'NIGHT') {
+    return me.alive && me.roleKey === 'WEREWOLF' && peer.alive && peer.roleKey === 'WEREWOLF';
+  }
+  return true;
+}
+
+function updateVoicePermissionsAndUI() {
+  const showBar = mode === 'online' && Boolean(roomState) && Boolean(currentRoomCode);
+  voiceControlBar.classList.toggle('hidden', !showBar);
+  if (!showBar) return;
+
+  const allowedToSpeak = canSpeakInCurrentPhase();
+  voiceChannelBadge.className = 'voice-pill';
+
+  if (roomState.phase === 'NIGHT') {
+    if (allowedToSpeak) {
+      voiceChannelBadge.textContent = '🐺 ช่องเสียงลับฝูงหมาป่า';
+      voiceChannelBadge.classList.add('wolf-voice');
+    } else {
+      voiceChannelBadge.textContent = '🌙 กลางคืน (ปิดไมค์หมู่บ้าน)';
+      voiceChannelBadge.classList.add('muted-phase');
+    }
+  } else if (roomState.phase === 'DAY') {
+    voiceChannelBadge.textContent = allowedToSpeak ? '☀️ ช่องเสียง: หมู่บ้าน' : '👻 วิญญาณ (ฟังได้อย่างเดียว)';
+  } else {
+    voiceChannelBadge.textContent = '🎙️ ช่องเสียง: ห้องรวม';
+  }
+
+  toggleMicBtn.disabled = !allowedToSpeak;
+
+  if (!allowedToSpeak && isMicOpen) {
+    setMicMutedState(false);
+  }
+
+  if (localMicStream) {
+    localMicStream.getAudioTracks().forEach(track => {
+      track.enabled = isMicOpen && allowedToSpeak;
+    });
+  }
+
+  Object.entries(remoteAudioElements).forEach(([peerId, audioEl]) => {
+    audioEl.muted = !canHearPeer(peerId);
+  });
+
+  const connectedCount = Object.values(peerConnections)
+    .filter(pc => pc.connectionState === 'connected' || pc.iceConnectionState === 'connected').length;
+  voicePeerCount.textContent = `เชื่อมต่อเสียง ${connectedCount} คน`;
+
+  toggleMicBtn.classList.toggle('active', isMicOpen && allowedToSpeak);
+  toggleMicBtn.textContent = (isMicOpen && allowedToSpeak) ? '🎙️ เปิดไมค์อยู่' : '🔇 เปิดไมค์';
+}
+
+function setMicMutedState(nextOpen) {
+  isMicOpen = nextOpen;
+  if (localMicStream) {
+    localMicStream.getAudioTracks().forEach(t => { t.enabled = isMicOpen; });
+  }
+  updateVoicePermissionsAndUI();
+}
+
+async function ensureLocalMicStream() {
+  if (localMicStream) return localMicStream;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('เบราว์เซอร์นี้ไม่รองรับไมโครโฟน หรือต้องเปิดผ่าน HTTPS');
+  }
+  localMicStream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    video: false
+  });
+  localMicStream.getAudioTracks().forEach(t => { t.enabled = isMicOpen; });
+
+  Object.values(peerConnections).forEach(pc => {
+    const senders = pc.getSenders();
+    localMicStream.getTracks().forEach(track => {
+      if (!senders.some(s => s.track === track)) {
+        pc.addTrack(track, localMicStream);
+      }
+    });
+  });
+
+  return localMicStream;
+}
+
+toggleMicBtn.addEventListener('click', async () => {
+  ensureAudioContext();
+  if (!canSpeakInCurrentPhase()) return;
+  try {
+    if (!isMicOpen) {
+      await ensureLocalMicStream();
+      setMicMutedState(true);
+      await syncVoiceMeshPeers();
+    } else {
+      setMicMutedState(false);
+    }
+  } catch (err) {
+    alert('ไม่สามารถเปิดไมโครโฟนได้: ' + err.message);
+  }
+});
+
+async function sendVoiceSignal(toId, payload) {
+  if (!dbInstance || !currentRoomCode) return;
+  await push(ref(dbInstance, `rooms/${currentRoomCode}/voiceSignals/${toId}`), {
+    from: deviceId,
+    createdAt: Date.now(),
+    ...payload
+  });
+}
+
+function createPeerConnection(peerId) {
+  if (peerConnections[peerId]) return peerConnections[peerId];
+
+  const pc = new RTCPeerConnection(ICE_SERVERS);
+  peerConnections[peerId] = pc;
+
+  if (localMicStream) {
+    localMicStream.getTracks().forEach(track => pc.addTrack(track, localMicStream));
+  } else {
+    pc.addTransceiver('audio', { direction: 'sendrecv' });
+  }
+
+  pc.onicecandidate = (event) => {
+    if (event.candidate) {
+      sendVoiceSignal(peerId, {
+        type: 'candidate',
+        candidate: event.candidate.toJSON()
+      });
+    }
+  };
+
+  pc.ontrack = (event) => {
+    let audioEl = remoteAudioElements[peerId];
+    if (!audioEl) {
+      audioEl = document.createElement('audio');
+      audioEl.autoplay = true;
+      audioEl.playsInline = true;
+      remoteAudiosContainer.appendChild(audioEl);
+      remoteAudioElements[peerId] = audioEl;
+    }
+    audioEl.srcObject = event.streams[0];
+    audioEl.muted = !canHearPeer(peerId);
+    audioEl.play().catch(() => {});
+    updateVoicePermissionsAndUI();
+  };
+
+  pc.onconnectionstatechange = () => {
+    updateVoicePermissionsAndUI();
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      cleanupPeer(peerId);
+    }
+  };
+
+  return pc;
+}
+
+function cleanupPeer(peerId) {
+  if (peerConnections[peerId]) {
+    try { peerConnections[peerId].close(); } catch {}
+    delete peerConnections[peerId];
+  }
+  if (remoteAudioElements[peerId]) {
+    remoteAudioElements[peerId].remove();
+    delete remoteAudioElements[peerId];
+  }
+  updateVoicePermissionsAndUI();
+}
+
+function cleanupAllVoice() {
+  Object.keys(peerConnections).forEach(cleanupPeer);
+  if (voiceSignalRef) {
+    off(voiceSignalRef);
+    voiceSignalRef = null;
+  }
+  processedSignalIds.clear();
+  if (localMicStream) {
+    localMicStream.getTracks().forEach(t => t.stop());
+    localMicStream = null;
+  }
+  isMicOpen = false;
+  voiceControlBar.classList.add('hidden');
+}
+
+async function syncVoiceMeshPeers() {
+  if (mode !== 'online' || !roomState || !roomState.players || !currentRoomCode) return;
+  const players = Object.values(roomState.players);
+  const activeIds = new Set(players.map(p => p.id));
+
+  Object.keys(peerConnections).forEach(pid => {
+    if (!activeIds.has(pid)) cleanupPeer(pid);
+  });
+
+  for (const p of players) {
+    if (p.id === deviceId) continue;
+    if (!peerConnections[p.id] && deviceId < p.id) {
+      const pc = createPeerConnection(p.id);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendVoiceSignal(p.id, {
+        type: 'offer',
+        sdp: offer.sdp
+      });
+    }
+  }
+  updateVoicePermissionsAndUI();
+}
+
+function subscribeVoiceSignals(code) {
+  if (voiceSignalRef) off(voiceSignalRef);
+  processedSignalIds.clear();
+  voiceSignalRef = ref(dbInstance, `rooms/${code}/voiceSignals/${deviceId}`);
+
+  onValue(voiceSignalRef, async (snapshot) => {
+    if (!snapshot.exists()) return;
+    const signals = snapshot.val();
+    for (const [sigId, data] of Object.entries(signals)) {
+      if (processedSignalIds.has(sigId)) continue;
+      processedSignalIds.add(sigId);
+
+      const fromId = data.from;
+      if (!fromId || fromId === deviceId) continue;
+
+      try {
+        const pc = createPeerConnection(fromId);
+        if (data.type === 'offer') {
+          await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: data.sdp }));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await sendVoiceSignal(fromId, { type: 'answer', sdp: answer.sdp });
+        } else if (data.type === 'answer') {
+          if (pc.signalingState === 'have-local-offer') {
+            await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: data.sdp }));
+          }
+        } else if (data.type === 'candidate' && data.candidate) {
+          await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+        }
+      } catch (err) {
+        console.warn('Voice signaling step skipped:', err);
+      }
+
+      remove(ref(dbInstance, `rooms/${code}/voiceSignals/${deviceId}/${sigId}`)).catch(() => {});
+    }
+  });
+}
+
+// --- Firebase & Config ---
 function normalizeConfig(cfg) {
   const apiKey = (cfg.apiKey || '').trim();
   let databaseURL = (cfg.databaseURL || '').trim();
@@ -613,10 +897,13 @@ function subscribeRoom(code) {
   if (currentRoomRef) off(currentRoomRef);
   currentRoomCode = code;
   currentRoomRef = ref(dbInstance, 'rooms/' + code);
+  subscribeVoiceSignals(code);
+
   onValue(currentRoomRef, (snapshot) => {
     if (!snapshot.exists()) return;
     roomState = snapshot.val();
     renderState();
+    syncVoiceMeshPeers();
   });
 }
 
@@ -731,6 +1018,7 @@ function renderState() {
   if (!roomState) {
     roomChatBox.classList.add('hidden');
     wolfChatBox.classList.add('hidden');
+    voiceControlBar.classList.add('hidden');
     lastPhasePlayed = null;
     switchScreen(screenRoom, false);
     return;
@@ -745,6 +1033,7 @@ function renderState() {
   }
 
   renderChatPanels();
+  updateVoicePermissionsAndUI();
 
   if (roomState.phase === 'LOBBY') {
     renderLobbyScreen();
@@ -807,6 +1096,7 @@ hostDistributeBtn.addEventListener('click', async () => {
 
 leaveRoomBtn.addEventListener('click', () => {
   if (currentRoomRef) off(currentRoomRef);
+  cleanupAllVoice();
   currentRoomCode = null;
   currentRoomRef = null;
   roomState = null;
