@@ -138,8 +138,17 @@
       <ul class="player-list" id="finalRevealList"></ul>
       <button type="button" class="btn-primary" id="restartGameBtn">เริ่มรอบใหม่ในห้องนี้</button>
     </section>
+
+    <div id="roomChatBox" class="chat-box hidden">
+      <div class="chat-header">💬 แชทในหมู่บ้าน</div>
+      <ul id="chatMessages" class="chat-messages"></ul>
+      <div class="setup-row" style="margin-bottom: 0; margin-top: 8px;">
+        <input type="text" id="chatInput" placeholder="พิมพ์ข้อความคุยกับคนในห้อง..." maxlength="160" />
+        <button type="button" class="btn-add" id="sendChatBtn">ส่ง</button>
+      </div>
+    </div>
   </main>
 
-  <script type="module" src="app.js?v=20261130-mp"></script>
+  <script type="module" src="app.js?v=20261130-chat"></script>
 </body>
 </html>
