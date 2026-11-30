@@ -11,6 +11,14 @@
   <div class="fog"></div>
 
   <main class="container">
+    <div id="voiceControlBar" class="voice-bar hidden">
+      <div class="voice-info">
+        <span id="voiceChannelBadge" class="voice-pill">🎙️ ช่องเสียง: หมู่บ้าน</span>
+        <span id="voicePeerCount" class="hint-text" style="margin:0;">เชื่อมต่อเสียง 0 คน</span>
+      </div>
+      <button type="button" id="toggleMicBtn" class="btn-mic">🔇 เปิดไมค์</button>
+    </div>
+
     <section id="screenRoom">
       <h1>🐺 WEREWOLF</h1>
       <p class="subtitle">หมู่บ้านต้องสาปใต้แสงจันทร์สีเลือด — เล่นพร้อมกันหลายเครื่อง</p>
@@ -166,6 +174,7 @@
     </div>
   </main>
 
-  <script type="module" src="app.js?v=20261130-wolf-timer"></script>
+  <div id="remoteAudiosContainer" class="hidden"></div>
+  <script type="module" src="app.js?v=20261130-voice-webrtc"></script>
 </body>
 </html>
