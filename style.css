@@ -337,3 +337,50 @@ button:active { transform: scale(0.97); }
   60% { transform: translateX(-5px); }
   80% { transform: translateX(5px); }
 }
+
+.chat-box {
+  margin-top: 16px;
+  background: #0b0f19;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.chat-header {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #fca5a5;
+  margin-bottom: 8px;
+}
+
+.chat-messages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-item {
+  background: #111827;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.chat-sender {
+  font-weight: 700;
+  color: #fcd34d;
+  margin-right: 6px;
+}
+
+.chat-time {
+  font-size: 0.72rem;
+  color: #6b7280;
+  margin-left: 6px;
+}
